@@ -214,7 +214,7 @@ O líder atua como um *Game Master* automatizado e é responsável por:
 - Executar os ataques dos inimigos e controlar os turnos.
 - Disponibilizar baús, gerar novos andares e determinar o fim da partida.
 
-A eleição pode utilizar znodes efêmeros e sequenciais: o processo com o menor sufixo ativo é o líder. Os demais monitoram seus predecessores e reavaliam a liderança quando necessário.
+Cada instância cria um znode efêmero e sequencial. O mesmo registro indica presença e candidatura. O processo com o menor sufixo ativo é o líder. Os clientes observam a lista de jogadores e reavaliam a liderança quando ela muda.
 
 Se o processo líder falhar, após a expiração da sessão no ZooKeeper outro participante elegível assume a coordenação e recupera o estado persistido. Se apenas o personagem do líder morrer, o processo pode continuar coordenando a partida como espectador.
 
@@ -241,20 +241,19 @@ O fluxo de coordenação ocorre pelo ZooKeeper, sem necessidade de uma API REST,
 
 Uma instância ZooKeeper pode ser utilizada no desenvolvimento inicial. Um ensemble de três servidores é uma extensão de infraestrutura recomendável para demonstrar tolerância à falha do próprio serviço de coordenação. Sem ensemble, a falha do servidor ZooKeeper interrompe a partida; a eleição da aplicação não resolve essa limitação.
 
-### 7.1. Organização sugerida dos znodes
+### 7.1. Organização dos znodes
+
+O MVP tem uma única sala. O lobby usa `/dungeonsync/players`. Os outros caminhos abaixo estão previstos para o combate.
 
 ```text
 /dungeonsync
-└── /rooms
-    └── /room-01
-        ├── /state                 # Estado persistente da partida
-        ├── /members               # Presença: um znode efêmero por sessão
-        ├── /election              # Candidatos efêmeros e sequenciais
-        ├── /ready                 # Confirmações por andar e jogador
-        ├── /queue                 # Comandos persistentes e sequenciais
-        └── /locks
-            ├── /classes          # Exclusão mútua na seleção
-            └── /chest            # Exclusão mútua na coleta
+├── /players                # Um znode efêmero e sequencial por jogador
+├── /state                  # Estado persistente da partida
+├── /ready                  # Confirmações por andar e jogador
+├── /queue                  # Comandos persistentes e sequenciais
+└── /locks
+    ├── /classes            # Exclusão mútua na seleção
+    └── /chest              # Exclusão mútua na coleta
 ```
 
 O znode `state` pode conter um pequeno documento JSON com a fase, o andar, a rodada, a pontuação, os atributos dos personagens, o estado do inimigo, as ações já executadas na rodada e os dados do baú (inclusive seu proprietário, se coletado).
@@ -281,7 +280,7 @@ Exemplo ilustrativo (não é uma captura de uma implementação existente):
 ==================================================
                  DUNGEONSYNC
 ==================================================
-Sala: room-01 | Andar: 2 | Rodada: 1
+Andar: 2 | Rodada: 1
 Coordenador: Arthur (Guerreiro)
 Fase: TURNO DOS JOGADORES
 
@@ -333,8 +332,8 @@ O servidor local atende em `127.0.0.1:2181`. Para encerrá-lo, use `"$zk_server"
 
 ### 9.1. Funcionalidades previstas
 
-- [ ] Entrada de três jogadores em uma sala.
-- [ ] Registro de presença e eleição automática de líder.
+- [x] Entrada de três jogadores em uma sala.
+- [x] Registro de presença e eleição automática de líder, incluindo a substituição do líder no lobby.
 - [ ] Seleção exclusiva de três classes.
 - [ ] Estado de jogo compartilhado e visualização pela CLI.
 - [ ] Barreira de prontidão por combate.
