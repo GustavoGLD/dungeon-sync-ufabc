@@ -22,5 +22,6 @@
 
 ## Verificação e documentação
 
+- Use o [README](README.md) como referência para iniciar o ZooKeeper e rodar a demonstração local. Atualize-o quando os comandos mudarem.
 - Ao alterar regras ou coordenação, valide os cenários afetados. O plano de demonstração em [DungeonSync.md](DungeonSync.md#10-plano-de-validação-e-demonstração) cobre eleição, fila FIFO, exclusividade, barreiras e recuperação de falhas.
 - Registre os comandos de execução e os resultados efetivamente verificados à medida que a implementação avançar. Diferencie comportamento previsto de comportamento observado em testes.

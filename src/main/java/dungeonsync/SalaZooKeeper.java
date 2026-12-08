@@ -3,7 +3,9 @@ package dungeonsync;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -11,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.Op;
 import org.apache.zookeeper.WatchedEvent;
 import org.apache.zookeeper.Watcher.Event.EventType;
 import org.apache.zookeeper.Watcher.Event.KeeperState;
@@ -21,11 +24,16 @@ final class SalaZooKeeper implements AutoCloseable {
     private static final String ENDERECO = "127.0.0.1:2181";
     private static final String RAIZ = "/dungeonsync";
     private static final String JOGADORES = RAIZ + "/players";
+    private static final String CLASSES = RAIZ + "/classes";
+    private static final String LOCKS = RAIZ + "/locks";
+    private static final String LOCK_CLASSES = LOCKS + "/classes";
     private static final String PREFIXO = "jogador-";
     private static final String DESCONECTADO = "ZooKeeper desconectado. O estado do lobby está indisponível.";
     private static final String EXPIRADO = "Sessão expirada. Você saiu do lobby.";
 
     record Jogador(String id, String nome) {}
+
+    enum Escolha { RESERVADA, OCUPADA, JA_ESCOLHEU }
 
     private final ZooKeeper zk;
     private final Consumer<String> avisar;
@@ -41,12 +49,18 @@ final class SalaZooKeeper implements AutoCloseable {
         zk = new ZooKeeper(ENDERECO, 8_000, this::receberEvento);
     }
 
+    /**
+     * Depois que a CLI lê o nome, aguarda a conexão e cria um registro para o jogador.
+     * O ZooKeeper numera esse registro e o remove quando a sessão termina. Assim, a mesma
+     * entrada diz quem está no lobby e em que ordem os jogadores podem assumir a liderança.
+     * Ao terminar a inscrição, solicita a primeira consulta para descobrir o líder atual.
+     */
     void entrar(String nome) throws IOException, KeeperException, InterruptedException {
         if (!primeiraConexao.await(10, TimeUnit.SECONDS) || !conectada(sessao)) {
             throw new IOException("Não foi possível conectar ao ZooKeeper em " + ENDERECO + ".");
         }
 
-        for (String caminho : List.of(RAIZ, JOGADORES)) {
+        for (String caminho : List.of(RAIZ, JOGADORES, CLASSES, LOCKS, LOCK_CLASSES)) {
             try {
                 zk.create(caminho, new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
             } catch (KeeperException.NodeExistsException ignorada) {
@@ -58,67 +72,165 @@ final class SalaZooKeeper implements AutoCloseable {
         solicitarLeitura();
     }
 
-    List<Jogador> jogadores() throws IOException, KeeperException, InterruptedException {
-        WatchedEvent inicio = sessao;
-        verificarConexao(inicio);
-        var jogadores = new ArrayList<Jogador>();
-        var ids = zk.getChildren(JOGADORES, true).stream()
-                .filter(id -> id.startsWith(PREFIXO))
-                .sorted()
-                .toList();
-        for (String id : ids) {
+    /** Retorna as classes reservadas e o ID de quem as escolheu. Uma reserva dura até o fim da sessão. */
+    Map<Classe, String> reservasDeClasse() throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        var reservas = new EnumMap<Classe, String>(Classe.class);
+        for (Classe classe : Classe.values()) {
             try {
-                byte[] nome = zk.getData(JOGADORES + "/" + id, false, null);
-                jogadores.add(new Jogador(id, new String(nome, StandardCharsets.UTF_8)));
+                byte[] id = zk.getData(CLASSES + "/" + classe.id(), false, null);
+                reservas.put(classe, new String(id, StandardCharsets.UTF_8));
+            } catch (KeeperException.NoNodeException ignorada) {
+                // A classe está livre.
+            }
+        }
+        return reservas;
+    }
+
+    /**
+     * Cada jogador reserva sua classe diretamente no ZooKeeper. O lock permite verificar
+     * as duas regras juntas: a classe precisa estar livre e o jogador só pode ter uma.
+     * A transação grava a reserva apenas se o pedido do lock e a presença ainda existirem.
+     */
+    Escolha escolherClasse(Classe classe) throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        String pedido = zk.create(LOCK_CLASSES + "/pedido-", new byte[0],
+                Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
+        try {
+            aguardarLock(pedido);
+            String jogador = meuRegistro.substring(JOGADORES.length() + 1);
+            var reservas = reservasDeClasse();
+            if (reservas.containsValue(jogador)) {
+                return Escolha.JA_ESCOLHEU;
+            }
+            if (reservas.containsKey(classe)) {
+                return Escolha.OCUPADA;
+            }
+
+            zk.multi(List.of(
+                    Op.check(pedido, -1),
+                    Op.check(meuRegistro, -1),
+                    Op.create(CLASSES + "/" + classe.id(), jogador.getBytes(StandardCharsets.UTF_8),
+                            Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)));
+            return Escolha.RESERVADA;
+        } finally {
+            try {
+                zk.delete(pedido, -1);
+            } catch (KeeperException.NoNodeException ignorada) {
+                // O fim da sessão já removeu o pedido.
+            }
+        }
+    }
+
+    /** O menor pedido tem o lock. Os demais esperam a saída de quem está logo à frente. */
+    private void aguardarLock(String pedido) throws IOException, KeeperException, InterruptedException {
+        String id = pedido.substring(LOCK_CLASSES.length() + 1);
+        while (true) {
+            verificarConexao(sessao);
+            var fila = zk.getChildren(LOCK_CLASSES, false).stream().sorted().toList();
+            int posicao = fila.indexOf(id);
+            if (posicao == 0) {
+                return;
+            }
+            if (posicao < 0) {
+                throw new IOException("O pedido de reserva foi perdido.");
+            }
+
+            var aviso = new CountDownLatch(1);
+            String anterior = LOCK_CLASSES + "/" + fila.get(posicao - 1);
+            if (zk.exists(anterior, evento -> aviso.countDown()) != null && !aviso.await(10, TimeUnit.SECONDS)) {
+                throw new IOException("Tempo esgotado aguardando a reserva de classe.");
+            }
+        }
+    }
+
+    /**
+     * Atende ao comando {@code estado}. Primeiro lê os identificadores em ordem de entrada,
+     * depois busca o nome de cada jogador. O primeiro registro ativo corresponde ao líder.
+     * Se um jogador sair entre essas duas leituras, pula o registro removido.
+     */
+    List<Jogador> jogadores() throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        var jogadores = new ArrayList<Jogador>();
+        for (String id : listarIds()) {
+            try {
+                jogadores.add(new Jogador(id, lerNome(id)));
             } catch (KeeperException.NoNodeException ignorada) {
                 // O jogador saiu depois da leitura da lista.
             }
         }
-        WatchedEvent fim = sessao;
-        verificarConexao(fim);
-        if (inicio != fim) {
-            throw new IOException("A conexão mudou durante a consulta. Digite estado novamente.");
-        }
         return jogadores;
     }
 
+    /**
+     * Lê os identificadores e pede ao ZooKeeper que avise na próxima entrada ou saída.
+     * Esse aviso vale uma vez. A consulta disparada por ele registra um novo aviso.
+     */
+    private List<String> listarIds() throws KeeperException, InterruptedException {
+        return zk.getChildren(JOGADORES, true).stream().filter(id -> id.startsWith(PREFIXO)).sorted().toList();
+    }
+
+    private String lerNome(String id) throws KeeperException, InterruptedException {
+        byte[] nome = zk.getData(JOGADORES + "/" + id, false, null);
+        return new String(nome, StandardCharsets.UTF_8);
+    }
+
     private void receberEvento(WatchedEvent evento) {
-        if (evento.getType() == EventType.None) {
-            WatchedEvent anterior = sessao;
-            sessao = evento;
-            switch (evento.getState()) {
-                case SyncConnected, AuthFailed, Expired -> primeiraConexao.countDown();
-                default -> { }
-            }
-            if (meuRegistro != null && evento.getState() == KeeperState.Expired) {
-                avisar.accept("[SALA] " + EXPIRADO);
-            } else if (meuRegistro != null && evento.getState() == KeeperState.Disconnected && conectada(anterior)) {
-                avisar.accept("[SALA] " + DESCONECTADO);
-            }
-        }
-        if (evento.getType() == EventType.NodeChildrenChanged
-                || (evento.getType() == EventType.None && conectada(evento))) {
-            solicitarLeitura();
+        switch (evento.getType()) {
+            case NodeChildrenChanged -> solicitarLeitura();
+            case None -> atualizarSessao(evento);
+            default -> { }
         }
     }
 
+    /**
+     * Trata as notificações de conexão. A primeira conexão libera a inscrição. Uma queda
+     * deixa o estado do lobby indisponível até a reconexão. Se a sessão expirar, o ZooKeeper
+     * remove o registro do jogador e a CLI informa que ele saiu do lobby.
+     */
+    private void atualizarSessao(WatchedEvent evento) {
+        WatchedEvent anterior = sessao;
+        sessao = evento;
+        switch (evento.getState()) {
+            case SyncConnected, AuthFailed, Expired -> primeiraConexao.countDown();
+            default -> { }
+        }
+        if (evento.getState() == KeeperState.SyncConnected) {
+            solicitarLeitura();
+        } else if (meuRegistro != null && evento.getState() == KeeperState.Expired) {
+            avisar.accept("[SALA] " + EXPIRADO);
+        } else if (meuRegistro != null && evento.getState() == KeeperState.Disconnected && conectada(anterior)) {
+            avisar.accept("[SALA] " + DESCONECTADO);
+        }
+    }
+
+    /**
+     * Agenda a consulta em outra thread. A leitura espera por uma resposta do servidor,
+     * então executá-la no callback atrasaria o recebimento dos próximos avisos do ZooKeeper.
+     */
     private synchronized void solicitarLeitura() {
         if (meuRegistro != null && conectada(sessao) && !leitor.isShutdown()) {
-            // O callback do ZooKeeper apenas solicita a leitura, que pode bloquear.
             leitor.execute(this::anunciarLider);
         }
     }
 
+    /**
+     * Reavalia a liderança após a entrada no lobby, uma mudança na lista ou uma reconexão.
+     * Se o menor identificador ativo for o mesmo da consulta anterior, termina ali. Se mudou,
+     * busca o nome do sucessor e avisa o terminal, sem esperar que alguém digite {@code estado}.
+     */
     private void anunciarLider() {
         try {
-            var jogadores = jogadores();
-            if (!jogadores.isEmpty()) {
-                Jogador lider = jogadores.getFirst();
-                if (!lider.id().equals(ultimoLider)) {
-                    ultimoLider = lider.id();
-                    avisar.accept("[ELECTION] Líder: " + lider.nome());
-                }
+            verificarConexao(sessao);
+            var ids = listarIds();
+            if (!ids.isEmpty() && !ids.getFirst().equals(ultimoLider)) {
+                String lider = ids.getFirst();
+                String nome = lerNome(lider);
+                ultimoLider = lider;
+                avisar.accept("[ELECTION] Líder: " + nome);
             }
+        } catch (KeeperException.NoNodeException ignorada) {
+            // O watch da lista solicita outra leitura se o candidato sair.
         } catch (KeeperException.ConnectionLossException | KeeperException.SessionExpiredException
                  | IOException ignorada) {
             // Os eventos da sessão avisam sobre a queda e solicitam a leitura ao reconectar.

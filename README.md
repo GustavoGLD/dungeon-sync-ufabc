@@ -1,25 +1,57 @@
 # DungeonSync
 
-RPG cooperativo por turnos no terminal para a disciplina de Sistemas Distribuídos da UFABC. A primeira etapa permite entrar em uma sala, consultar quem está presente e acompanhar a eleição de líder. As regras do jogo estão na [proposta](DungeonSync.md).
+RPG cooperativo por turnos no terminal para a disciplina de Sistemas Distribuídos da UFABC. No lobby, você pode ver os jogadores conectados, acompanhar a eleição de líder e escolher uma classe. As regras do jogo estão na [proposta](DungeonSync.md).
 
-## Preparar o ambiente
+## 1. Preparar o ambiente
 
-1. Instale um JDK 25 e deixe `java` e `javac` no `PATH`. O Maven Wrapper baixa a versão do Maven definida pelo projeto na primeira execução.
-2. Inicie o ZooKeeper 3.9.7 em modo standalone, com a porta de cliente `2181` no endereço `127.0.0.1`. Na distribuição binária, copie `conf/zoo_sample.cfg` para `conf/zoo.cfg`, escolha um `dataDir` gravável e adicione `clientPortAddress=127.0.0.1` e `admin.enableServer=false`. Na raiz da distribuição, execute `bin/zkServer.sh start-foreground` no Linux ou macOS, ou `bin\zkServer.cmd` no Windows. Se estiver usando a instalação local já preparada em `.tools/`, veja os [comandos da proposta](DungeonSync.md#9-escopo-de-implementação-mvp).
-3. Na raiz do DungeonSync, rode `./mvnw compile` no Linux ou macOS, ou `mvnw.cmd compile` no Windows.
+1. Instale o **JDK 25** para seu sistema. Abra um novo terminal e rode `java -version`. A versão exibida deve começar com `25`. [Baixar o JDK 25](https://adoptium.net/temurin/releases/?version=25)
+2. Baixe e extraia o arquivo `apache-zookeeper-3.9.7-bin.tar.gz`. [Baixar o ZooKeeper 3.9.7](https://release-catalog.apache.org/zookeeper/3.9.7/index.html)
+3. Clone o repositório ou extraia uma cópia do projeto. A primeira compilação precisa de internet para o Maven Wrapper baixar o Maven e as dependências.
 
-## Rodar com três jogadores
+**No Windows**, se estiver usando o instalador `.msi` do Temurin, mantenha a opção de adicionar o Java ao `PATH` e marque também a opção de definir `JAVA_HOME`. A primeira permite digitar `java` no terminal. A segunda informa ao ZooKeeper em que pasta o Java foi instalado. Se já instalou o Temurin, você pode reabrir o instalador e adicionar essas opções. [Guia do instalador para Windows](https://adoptium.net/installation/windows)
 
-Abra três terminais na raiz do projeto e rode o mesmo comando em cada um.
+## 2. Ligar o ZooKeeper
 
-```bash
-./mvnw -q exec:java
+Na pasta em que você extraiu o ZooKeeper, copie `conf/zoo_sample.cfg` para `conf/zoo.cfg`. No arquivo novo, ajuste as linhas abaixo. Para `dataDir`, use um caminho absoluto em que você possa gravar. No Windows, pode usar barras normais, como em `C:/Users/SeuNome/zookeeper-data`.
+
+```properties
+tickTime=2000
+dataDir=/caminho/para/zookeeper-data
+clientPort=2181
+clientPortAddress=127.0.0.1
+admin.enableServer=false
 ```
 
-No Windows, use `mvnw.cmd` no lugar de `./mvnw`. Quando o programa perguntar `Seu nome?`, digite Ana, Bruno e Carla, nessa ordem. Todos entram no mesmo lobby. Apelidos repetidos são aceitos, pois cada sessão tem seu próprio registro.
+No mesmo terminal, a partir da pasta do ZooKeeper, inicie o servidor conforme o seu sistema.
 
-- Digite `estado` em cada terminal. Os três devem ver Ana como líder e a lista `Ana, Bruno, Carla`.
-- Feche o processo de Ana sem usar `sair`. Quando a sessão dela expirar, os outros terminais devem anunciar Bruno como líder automaticamente. Use `estado` para conferir a lista.
-- Digite `sair` no terminal de Bruno. Carla deve assumir a liderança assim que a sessão dele fechar. Digite `sair` no terminal de Carla para encerrar a demonstração.
+| Sistema | Comando |
+| --- | --- |
+| Linux ou macOS | `./bin/zkServer.sh start-foreground` |
+| Windows | `.\bin\zkServer.cmd` |
 
-No teste com três processos, o ZooKeeper registrou uma entrada por jogador. Quando a sessão da líder expirou, os outros dois anunciaram Bruno automaticamente. Também foram verificados nomes com espaços, apelidos repetidos e a remoção de todos os jogadores ao encerrar as sessões.
+Deixe esse terminal aberto. O jogo usa o ZooKeeper em `127.0.0.1:2181`.
+
+## 3. Compilar e abrir três jogadores
+
+Abra um terminal na pasta do **DungeonSync**, onde ficam `pom.xml` e `mvnw`, e compile uma vez. Depois, abra três terminais nessa mesma pasta e execute o comando de jogador em cada um.
+
+| Sistema | Compilar | Abrir um jogador |
+| --- | --- | --- |
+| Linux ou macOS | `./mvnw compile` | `./mvnw -q exec:java` |
+| Windows | `.\mvnw.cmd compile` | `.\mvnw.cmd -q exec:java` |
+
+Quando aparecer `Seu nome?`, digite um nome diferente em cada terminal para facilitar a demonstração.
+
+## 4. Testar a escolha de classe
+
+1. Digite `estado` para ver quais classes estão livres. Use `escolher guerreiro`, `escolher mago` ou `escolher clérigo` para reservar uma.
+2. Para testar a disputa, envie `escolher mago` quase ao mesmo tempo em dois terminais. Um jogador recebe Mago e o outro pode escolher uma classe livre.
+3. Tente escolher uma segunda classe no terminal de quem já fez sua escolha. O jogo recusa a tentativa. Use `estado` para conferir as reservas nos três terminais.
+4. Quando um jogador sai do lobby, sua classe volta a ficar disponível assim que a sessão termina.
+
+## 5. Testar a eleição de líder
+
+1. Entre com Ana, Bruno e Carla, nessa ordem. Aguarde a confirmação de entrada antes de iniciar o próximo jogador.
+2. Digite `estado` nos três terminais. Todos devem ver Ana como líder.
+3. Pressione `Ctrl+C` no terminal de Ana. Após a sessão dela expirar, os outros jogadores devem ver Bruno assumir automaticamente.
+4. Digite `sair` nos terminais restantes. Para desligar o ZooKeeper, use `Ctrl+C` no terminal do servidor.

@@ -2,8 +2,8 @@
 
 **Disciplina:** MCTA025 — Sistemas Distribuídos (UFABC)  
 **Projeto:** Aplicação distribuída com Apache ZooKeeper  
-**Documento:** Proposta e especificação funcional inicial  
-**Situação:** Planejamento — implementação e testes pendentes
+**Documento:** Especificação do MVP e acompanhamento da implementação  
+**Situação:** Lobby e escolha de classes implementados em Java; combate e progressão planejados
 
 ## 1. Introdução
 
@@ -38,7 +38,7 @@ O MVP será planejado para três jogadores. Uma eventual ampliação para quatro
 
 ## 4. Fluxo da partida
 
-1. Os jogadores iniciam suas instâncias da aplicação e entram na mesma sala.
+1. Os jogadores iniciam suas instâncias sem argumentos, digitam o nome no terminal e entram no lobby único.
 2. Os processos participam da eleição de líder.
 3. Os jogadores disputam as classes disponíveis. Cada classe pode pertencer a apenas um jogador.
 4. O primeiro inimigo é apresentado.
@@ -84,7 +84,7 @@ Cada jogador escolhe uma classe exclusiva. A primeira seleção efetivada com su
 | Mago | 80 | 35 | Maior poder ofensivo |
 | Clérigo | 100 | 15 | Pode curar um aliado ou a si mesmo |
 
-A classe fica fixa durante a partida. Um jogador não pode possuir duas classes nem escolher uma classe já reservada. Caso um participante abandone a sala antes do início, sua reserva pode ser liberada.
+A classe fica fixa durante a partida. Um jogador não pode possuir duas classes nem escolher uma classe já reservada. No lobby, a reserva é liberada quando a sessão do jogador termina ou expira.
 
 ### 5.2. Preparação para o combate
 
@@ -243,11 +243,12 @@ Uma instância ZooKeeper pode ser utilizada no desenvolvimento inicial. Um ensem
 
 ### 7.1. Organização dos znodes
 
-O MVP tem uma única sala. O lobby usa `/dungeonsync/players`. Os outros caminhos abaixo estão previstos para o combate.
+O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e a eleição, `/dungeonsync/classes` para as reservas e `/dungeonsync/locks/classes` para a disputa pelas classes. Os demais caminhos estão previstos para o combate.
 
 ```text
 /dungeonsync
 ├── /players                # Um znode efêmero e sequencial por jogador
+├── /classes                # Um znode efêmero por classe reservada, com o ID do jogador
 ├── /state                  # Estado persistente da partida
 ├── /ready                  # Confirmações por andar e jogador
 ├── /queue                  # Comandos persistentes e sequenciais
@@ -274,7 +275,11 @@ No MVP, sugere-se que uma sessão expirada durante a partida elimine o participa
 
 ## 8. Interface de linha de comando
 
-Exemplo ilustrativo (não é uma captura de uma implementação existente):
+A CLI atual pergunta `Seu nome?` ao iniciar. O comando `estado` exibe os jogadores presentes, o líder e as classes disponíveis ou reservadas. `escolher <classe>` tenta reservar Guerreiro, Mago ou Clérigo. `sair` encerra a sessão. Uma mudança de liderança é anunciada automaticamente no terminal.
+
+### Interface prevista para o combate
+
+Exemplo de saída planejada:
 
 ```text
 ==================================================
@@ -311,30 +316,13 @@ Para facilitar a apresentação acadêmica, a CLI pode incluir mensagens com os 
 
 O jogo será implementado em Java. O ambiente de desenvolvimento usa JDK 25, Maven e ZooKeeper 3.9.7.
 
-No Fedora usado para preparar o projeto, as ferramentas foram instaladas localmente em `.tools/`. A partir da raiz do projeto, os comandos de verificação e inicialização são:
-
-```bash
-export JAVA_HOME="$PWD/.tools/jdk-25"
-export PATH="$JAVA_HOME/bin:$PWD/.tools/apache-maven-3.9.16/bin:$PATH"
-export ZOO_LOG_DIR="$PWD/.tools/zk-local/logs"
-export ZOOPIDFILE="$PWD/.tools/zk-local/zookeeper.pid"
-zk_server="$PWD/.tools/apache-zookeeper-3.9.7-bin/bin/zkServer.sh"
-zk_config="$PWD/.tools/zk-local/zoo.cfg"
-
-javac -version
-mvn --version
-"$zk_server" status "$zk_config"
-# Se estiver parado:
-"$zk_server" start "$zk_config"
-```
-
-O servidor local atende em `127.0.0.1:2181`. Para encerrá-lo, use `"$zk_server" stop "$zk_config"` no mesmo terminal.
+O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e demonstrar o lobby em três terminais.
 
 ### 9.1. Funcionalidades previstas
 
 - [x] Entrada de três jogadores em uma sala.
 - [x] Registro de presença e eleição automática de líder, incluindo a substituição do líder no lobby.
-- [ ] Seleção exclusiva de três classes.
+- [x] Seleção exclusiva de três classes.
 - [ ] Estado de jogo compartilhado e visualização pela CLI.
 - [ ] Barreira de prontidão por combate.
 - [ ] Fila distribuída de ações com uma ação por jogador a cada rodada.
@@ -351,14 +339,18 @@ Interface gráfica, mapas, movimentação, combate em tempo real, PvP, inventár
 
 | Etapa | Entrega |
 |---:|---|
-| 1 | Modelar regras e estados do jogo; implementar combate local testável |
-| 2 | Integrar ZooKeeper, estado compartilhado e presença dos jogadores |
-| 3 | Implementar eleição de líder e seleção de classes com lock |
-| 4 | Implementar barreira de prontidão e fila de comandos |
-| 5 | Integrar combate, baú e progressão de andares |
-| 6 | Tratar falhas, testar concorrência e preparar a apresentação |
+| 1 | Lobby único com CLI, presença, eleição de líder e seleção exclusiva de classes. Implementado. |
+| 2 | Primeiro combate com as classes escolhidas, estado compartilhado, barreira de prontidão e fila de ações. |
+| 3 | Partida completa com defesa, cura, baú, progressão e pontuação. |
+| 4 | Validação dos quatro mecanismos e preparação da demonstração. |
 
 ## 10. Plano de validação e demonstração
+
+Uma execução do lobby com três processos confirmou um registro por jogador e a eleição automática de um sucessor após a expiração da sessão do líder. Também foram observados a sucessão após o comando `sair`, o uso de nomes com espaços e a aceitação de apelidos repetidos. Os ajustes posteriores da eleição compilaram, e o cenário completo com três clientes ainda precisa ser repetido na revisão atual.
+
+Na validação da escolha de classe com três instâncias e ZooKeeper 3.9.7, dois jogadores disputaram Mago e só um conseguiu reservá-lo. A CLI recusou uma segunda classe para o mesmo jogador, os três terminais mostraram as mesmas reservas e Mago voltou a ficar livre tanto após `sair` quanto após a expiração de uma sessão.
+
+Os cenários a seguir cobrem a validação do MVP completo.
 
 | Teste | Procedimento | Resultado esperado |
 |---|---|---|
@@ -388,4 +380,4 @@ O projeto permite estudar tanto o funcionamento normal de uma aplicação distri
 - PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula Prática 5*. UFABC, 3Q2026. Eleição de coordenador e ensemble ZooKeeper.
 - PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula 10*. UFABC, 3Q2026. Exclusão mútua e algoritmos de eleição.
 
-Este documento é a proposta inicial. Conforme o roteiro das aulas práticas 4 e 5, a versão final do relatório deverá incluir instruções de execução, capturas de tela do funcionamento, resultados de testes e respostas dos roteiros das aulas práticas 3, 4 e 5, incluindo as respectivas saídas. O jogo será implementado em Java. Os valores de combate e as decisões de tratamento de falhas ainda devem ser confirmados pelo grupo.
+Conforme o roteiro das aulas práticas 4 e 5, o relatório final deverá incluir instruções de execução, capturas de tela do funcionamento, resultados de testes e respostas dos roteiros das aulas práticas 3, 4 e 5, incluindo as respectivas saídas. Os valores de combate ainda devem ser confirmados pelo grupo.
