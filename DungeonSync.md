@@ -1,0 +1,392 @@
+# DungeonSync — RPG cooperativo distribuído
+
+**Disciplina:** MCTA025 — Sistemas Distribuídos (UFABC)  
+**Projeto:** Aplicação distribuída com Apache ZooKeeper  
+**Documento:** Proposta e especificação funcional inicial  
+**Situação:** Planejamento — implementação e testes pendentes
+
+## 1. Introdução
+
+O DungeonSync é uma proposta de jogo multiplayer cooperativo de RPG por turnos, executado por meio de uma interface de linha de comando (CLI). Os jogadores exploram uma masmorra, enfrentando inimigos progressivamente mais fortes e disputando recursos exclusivos, como classes de personagens e tesouros.
+
+Cada jogador executa uma instância independente da aplicação. Uma dessas instâncias é eleita dinamicamente para coordenar a partida, enquanto as demais interagem com o estado compartilhado e submetem ações. O Apache ZooKeeper fornece os mecanismos de coordenação entre os processos.
+
+O projeto prioriza a demonstração dos quatro mecanismos exigidos nas aulas práticas 4 e 5 de Sistemas Distribuídos: **Barriers, Queues, Locks e Leader Election**. As mecânicas do RPG foram escolhidas para que cada mecanismo resolva um problema concreto, sem exigir um motor gráfico ou um sistema de combate em tempo real.
+
+## 2. Objetivos
+
+### 2.1. Objetivo geral
+
+Desenvolver um RPG cooperativo distribuído por turnos, com coordenação de processos independentes, acesso concorrente a recursos compartilhados e substituição dinâmica do coordenador em caso de falha.
+
+### 2.2. Objetivos específicos
+
+- Utilizar barreiras para sincronizar os jogadores antes de cada combate.
+- Utilizar filas distribuídas para ordenar e processar as ações dos jogadores.
+- Utilizar locks distribuídos para proteger a seleção de classes e a coleta de tesouros.
+- Eleger dinamicamente um processo responsável por coordenar a partida.
+- Preservar o estado necessário para a continuidade da partida após a falha do líder.
+- Demonstrar os mecanismos por meio de uma aplicação CLI simples e jogável.
+
+## 3. Conceito do jogo
+
+O jogo segue a estrutura de um RPG de sobrevivência por andares (*roguelike* simplificado). Um grupo de aventureiros enfrenta sucessivos inimigos até que todos os personagens sejam derrotados. Não há necessidade de uma campanha com final predeterminado: o objetivo é derrotar a maior quantidade possível de inimigos.
+
+A experiência combina cooperação durante o combate e competição na escolha de classes e na obtenção de recompensas. Embora os jogadores tenham interesse em fortalecer seus próprios personagens, precisam colaborar para que o grupo sobreviva.
+
+O MVP será planejado para três jogadores. Uma eventual ampliação para quatro jogadores dependerá da inclusão de uma quarta classe e do ajuste do balanceamento.
+
+## 4. Fluxo da partida
+
+1. Os jogadores iniciam suas instâncias da aplicação e entram na mesma sala.
+2. Os processos participam da eleição de líder.
+3. Os jogadores disputam as classes disponíveis. Cada classe pode pertencer a apenas um jogador.
+4. O primeiro inimigo é apresentado.
+5. Todos os jogadores vivos e participantes da partida confirmam que estão prontos.
+6. Inicia-se o turno dos jogadores. Cada participante vivo pode submeter uma ação, processada pelo líder por ordem de inserção na fila.
+7. Se o inimigo sobreviver e todos os participantes elegíveis tiverem agido, inicia-se o turno do inimigo.
+8. O líder executa o ataque do inimigo e verifica a condição de derrota. Se o grupo sobreviver, inicia-se outro turno dos jogadores.
+9. Se o inimigo for derrotado, o combate termina imediatamente e um baú é disponibilizado.
+10. Os jogadores sobreviventes disputam o tesouro. Apenas um deles pode recebê-lo.
+11. Após a coleta do tesouro, o líder gera um inimigo mais forte e reinicia a fase de preparação.
+12. O ciclo continua até que não haja mais jogadores vivos e participantes. O resultado é a quantidade de inimigos derrotados.
+
+### 4.1. Diagrama de estados
+
+```mermaid
+flowchart TD
+    A[Entrada na sala e eleição do líder] --> B[Seleção exclusiva de classes]
+    B --> C[Preparação e barreira de prontidão]
+    C --> D[Turno dos jogadores: fila de ações]
+    D --> E{Inimigo derrotado?}
+    E -- Sim --> F[Disputa pelo baú: lock]
+    F --> G[Gerar próximo inimigo]
+    G --> C
+    E -- Não, todos agiram --> H[Turno do inimigo]
+    H --> I{Grupo derrotado?}
+    I -- Não --> D
+    I -- Sim --> J[Game over e pontuação]
+```
+
+Enquanto ainda houver jogadores elegíveis sem ação processada, o jogo permanece no turno dos jogadores. A troca de líder pode ocorrer em qualquer fase, sem reiniciar a máquina de estados.
+
+## 5. Regras do jogo
+
+Os valores numéricos abaixo são sugestões iniciais para implementação e balanceamento, não resultados de testes.
+
+### 5.1. Classes de personagens
+
+Cada jogador escolhe uma classe exclusiva. A primeira seleção efetivada com sucesso tem prioridade; não se utilizam os relógios físicos das máquinas para desempatar solicitações concorrentes.
+
+| Classe | HP inicial/máximo | Ataque | Característica |
+|---|---:|---:|---|
+| Guerreiro | 120 | 25 | Maior resistência |
+| Mago | 80 | 35 | Maior poder ofensivo |
+| Clérigo | 100 | 15 | Pode curar um aliado ou a si mesmo |
+
+A classe fica fixa durante a partida. Um jogador não pode possuir duas classes nem escolher uma classe já reservada. Caso um participante abandone a sala antes do início, sua reserva pode ser liberada.
+
+### 5.2. Preparação para o combate
+
+Antes de enfrentar cada inimigo, os jogadores elegíveis devem executar o comando `pronto`. A partida não avança para o combate enquanto algum participante esperado ainda não tiver confirmado sua prontidão.
+
+A confirmação é específica do andar atual e deve ser reiniciada para o próximo inimigo. Não é necessário executar `pronto` novamente a cada rodada interna de um mesmo combate.
+
+### 5.3. Turno dos jogadores
+
+Cada jogador vivo e conectado pode executar uma única ação por rodada. Não há uma ordem fixa entre os personagens: a ordem de processamento corresponde à sequência de inserção das ações no ZooKeeper (FIFO).
+
+| Ação | Disponibilidade | Efeito |
+|---|---|---|
+| Atacar | Todas as classes | Reduz o HP do inimigo pelo valor do ataque do personagem |
+| Defender | Todas as classes | Reduz pela metade o dano recebido no próximo ataque do inimigo |
+| Curar | Clérigo | Recupera até 30 HP de um personagem vivo, limitado ao HP máximo |
+
+O líder valida e processa as ações uma de cada vez. Cada ação contém o identificador do jogador, do andar, da rodada e do comando. Ações duplicadas, inválidas ou pertencentes a outra rodada não devem alterar o estado do jogo.
+
+Se o inimigo morrer, as ações restantes daquela rodada são descartadas sem efeito. O inimigo não contra-ataca após ser derrotado.
+
+### 5.4. Turno do inimigo
+
+O inimigo realiza um ataque coletivo contra todos os jogadores vivos e participantes. O valor base do dano é o mesmo para todos, sendo reduzido pela metade para os personagens que escolheram defender (arredondamento para cima).
+
+A defesa é consumida nesse ataque e não é acumulada entre rodadas. O HP nunca fica abaixo de zero. Personagens com HP igual a zero são eliminados do combate e passam à condição de espectadores.
+
+A execução do ataque e a transição de rodada são responsabilidades automáticas do processo líder, não uma ação manual do jogador que possui a liderança.
+
+### 5.5. Baú de tesouros
+
+Ao derrotar um inimigo, o grupo encontra um baú com uma única recompensa. Os jogadores vivos podem tentar abri-lo diretamente, disputando um lock distribuído.
+
+| Recompensa | Efeito imediato |
+|---|---|
+| Espada encantada | Aumenta permanentemente o ataque em 10 |
+| Poção de vida | Recupera até 50 HP |
+| Armadura encantada | Aumenta o HP máximo e o HP atual em 20 |
+
+O tesouro é aplicado imediatamente ao personagem que o coletar, sem necessidade de inventário. O líder determina o conteúdo do baú ao criá-lo; para simplificar, pode alternar as recompensas em uma sequência fixa.
+
+O primeiro jogador que adquirir o lock e concluir a coleta recebe o prêmio. Os demais encontram o baú vazio. O próximo andar só começa após a coleta registrada no estado compartilhado.
+
+### 5.6. Progressão da dificuldade
+
+Para evitar a implementação de comportamentos diferentes para cada monstro, todos os inimigos utilizam a mesma lógica de combate. Seus atributos crescem de acordo com o andar `n`, começando em 1:
+
+```text
+HP_inimigo(n)   = 100 + 50 * (n - 1)
+Dano_inimigo(n) =  12 +  5 * (n - 1)
+```
+
+| Andar | Inimigo (nome ilustrativo) | HP | Dano base por jogador |
+|---:|---|---:|---:|
+| 1 | Goblin | 100 | 12 |
+| 2 | Orc | 150 | 17 |
+| 3 | Esqueleto | 200 | 22 |
+| 4 | Troll | 250 | 27 |
+| 5 | Dragão | 300 | 32 |
+
+O HP restante e os bônus dos personagens são preservados entre os andares. Não há recuperação automática de vida. A dificuldade tende a crescer até que o grupo seja derrotado.
+
+### 5.7. Fim da partida
+
+A partida termina quando todos os personagens participantes estiverem mortos ou não restar nenhum participante ativo. A pontuação coletiva corresponde ao número de inimigos derrotados. Não haverá ranking individual no MVP.
+
+## 6. Aplicação dos conceitos de Sistemas Distribuídos
+
+| Conceito | Problema resolvido | Mecânica |
+|---|---|---|
+| Barriers | Sincronização de processos | Confirmação de prontidão antes de cada combate |
+| Queues | Ordenação e distribuição de trabalho | Fila de ações dos jogadores |
+| Locks | Exclusão mútua | Escolha de classes e coleta de tesouros |
+| Leader Election | Escolha dinâmica de coordenador | Eleição e substituição do responsável pelo motor da partida |
+
+### 6.1. Barriers — sincronização dos jogadores
+
+Cada jogador elegível registra sua prontidão no ZooKeeper. Os processos aguardam a confirmação de todos os participantes esperados para aquele combate. Quando a condição é atendida, o líder efetiva a transição para o turno dos jogadores.
+
+A barreira pode ser implementada por meio de znodes associados aos jogadores e ao andar atual, utilizando *watches* para detectar mudanças. O conjunto esperado exclui personagens mortos e participantes cuja sessão expirou. A liberação deve ser registrada no estado compartilhado para evitar que processos avancem independentemente.
+
+**Demonstração:** dois de três jogadores confirmam prontidão. O combate permanece bloqueado. Após a confirmação do terceiro, a batalha começa.
+
+### 6.2. Queues — ordenação das ações
+
+Todos os jogadores, inclusive o líder, atuam como produtores de comandos. O processo líder é o único consumidor autorizado da fila de combate.
+
+Uma implementação possível utiliza znodes persistentes e sequenciais para representar comandos. O menor sufixo sequencial pendente é consumido primeiro. A ordem é definida pelo ZooKeeper, não pelo horário local dos jogadores. A persistência permite que comandos ainda não processados sobrevivam à saída do produtor ou à falha do líder, sujeitos à validação de elegibilidade.
+
+Exemplo:
+
+```text
+/queue/action-0000000001  -> Mago: atacar
+/queue/action-0000000002  -> Clérigo: curar Guerreiro
+/queue/action-0000000003  -> Guerreiro: defender
+```
+
+A fila desacopla a submissão de ações da sua execução e estabelece uma ordem de processamento. A exclusividade do consumidor e o controle de liderança são necessários para que as ações não sejam executadas simultaneamente por coordenadores diferentes.
+
+**Demonstração:** dois jogadores enviam ações quase simultaneamente. Ambas aparecem na fila e são executadas na ordem dos seus sufixos sequenciais.
+
+### 6.3. Locks — exclusão mútua
+
+Os locks protegem dois recursos compartilhados:
+
+- **Seleção de classes:** impede que dois jogadores obtenham a mesma classe e que um jogador reserve mais de uma classe.
+- **Baú:** impede que dois jogadores recebam a mesma recompensa.
+
+Para simplificar, pode ser usado um lock global para seleção de classes e outro para o baú. Cada jogador adquire o lock diretamente pelo ZooKeeper, lê novamente o estado do recurso, verifica a disponibilidade, realiza a atualização e libera o lock.
+
+Uma receita possível utiliza znodes efêmeros e sequenciais sob o caminho do lock. O processo com o menor sufixo adquire a exclusividade, enquanto os demais aguardam a remoção do seu predecessor. O encerramento ou a expiração da sessão remove seus znodes efêmeros.
+
+A abertura do baú não passa pela fila de combate. Isso preserva uma situação real de concorrência entre os próprios jogadores, tornando o lock necessário.
+
+**Demonstração:** dois jogadores disputam a mesma classe ou o mesmo baú. Apenas um obtém o recurso, e o outro identifica que ele já foi utilizado.
+
+### 6.4. Leader Election — coordenação da partida
+
+Cada instância do programa é candidata a coordenar a partida. O líder continua tendo as mesmas possibilidades de jogo que os demais participantes; a liderança pertence ao processo, e não às habilidades do personagem.
+
+O líder atua como um *Game Master* automatizado e é responsável por:
+
+- Inicializar o estado da partida e os inimigos.
+- Verificar a liberação da barreira e iniciar os combates.
+- Consumir e validar os comandos da fila.
+- Atualizar o estado resultante das ações de combate.
+- Executar os ataques dos inimigos e controlar os turnos.
+- Disponibilizar baús, gerar novos andares e determinar o fim da partida.
+
+A eleição pode utilizar znodes efêmeros e sequenciais: o processo com o menor sufixo ativo é o líder. Os demais monitoram seus predecessores e reavaliam a liderança quando necessário.
+
+Se o processo líder falhar, após a expiração da sessão no ZooKeeper outro participante elegível assume a coordenação e recupera o estado persistido. Se apenas o personagem do líder morrer, o processo pode continuar coordenando a partida como espectador.
+
+A eleição da aplicação é distinta da eleição interna de servidores do próprio ZooKeeper. Todos os processos da aplicação podem participar da primeira, independentemente de qual servidor ZooKeeper exerce liderança no ensemble.
+
+**Demonstração:** encerrar o processo líder durante uma partida e verificar que um novo coordenador é eleito, sem reinicializar o estado dos personagens e do inimigo.
+
+## 7. Arquitetura proposta
+
+Cada jogador executa o mesmo programa, composto pela interface CLI, lógica de jogo e funções de coordenação. Não há um servidor de jogo permanentemente designado. Apenas o nó eleito executa a rotina do coordenador. Todos os nós são clientes do ZooKeeper, mesmo quando assumem o papel lógico de servidor da partida.
+
+```mermaid
+flowchart TD
+    P1[Jogador A: CLI + motor de jogo - líder]
+    P2[Jogador B: CLI + motor de jogo]
+    P3[Jogador C: CLI + motor de jogo]
+    Z[Apache ZooKeeper: estado e coordenação]
+    P1 <-->|Estado, fila, eleição, locks e barreira| Z
+    P2 <-->|Estado, ações, eleição, locks e barreira| Z
+    P3 <-->|Estado, ações, eleição, locks e barreira| Z
+```
+
+O fluxo de coordenação ocorre pelo ZooKeeper, sem necessidade de uma API REST, comunicação direta por sockets entre jogadores ou banco de dados adicional. O volume de dados de uma partida CLI é pequeno, permitindo persistir o estado de jogo no ZooKeeper para fins didáticos.
+
+Uma instância ZooKeeper pode ser utilizada no desenvolvimento inicial. Um ensemble de três servidores é uma extensão de infraestrutura recomendável para demonstrar tolerância à falha do próprio serviço de coordenação. Sem ensemble, a falha do servidor ZooKeeper interrompe a partida; a eleição da aplicação não resolve essa limitação.
+
+### 7.1. Organização sugerida dos znodes
+
+```text
+/dungeonsync
+└── /rooms
+    └── /room-01
+        ├── /state                 # Estado persistente da partida
+        ├── /members               # Presença: um znode efêmero por sessão
+        ├── /election              # Candidatos efêmeros e sequenciais
+        ├── /ready                 # Confirmações por andar e jogador
+        ├── /queue                 # Comandos persistentes e sequenciais
+        └── /locks
+            ├── /classes          # Exclusão mútua na seleção
+            └── /chest            # Exclusão mútua na coleta
+```
+
+O znode `state` pode conter um pequeno documento JSON com a fase, o andar, a rodada, a pontuação, os atributos dos personagens, o estado do inimigo, as ações já executadas na rodada e os dados do baú (inclusive seu proprietário, se coletado).
+
+Os znodes de presença são separados dos dados persistentes dos personagens: a expiração de uma sessão deve remover a presença, não apagar arbitrariamente o histórico e os atributos do jogo.
+
+### 7.2. Consistência e recuperação após falhas
+
+Como o líder e os jogadores podem atualizar o mesmo znode de estado em fases distintas, as escritas devem utilizar a versão do znode para detectar conflitos. Em caso de conflito, é necessário reler o estado e revalidar a operação antes de tentar novamente.
+
+Para evitar perda ou execução duplicada de comandos durante uma troca de líder, a atualização de estado e a remoção do comando da fila devem ocorrer em uma única transação ZooKeeper (`multi`). Ações devem ser identificáveis e o estado deve registrar quais jogadores já agiram naquela rodada.
+
+A autoridade do líder precisa ser validada nas operações que alteram o estado: suspender a coordenação em caso de perda de conexão ou sessão e usar uma verificação do znode de candidatura único do líder na mesma transação que modifica o estado. Isso reduz o risco de um antigo líder continuar efetuando escritas após perder a liderança. Para o turno do inimigo, a transição de fase e a aplicação do dano também devem ser atômicas e condicionadas à versão do estado.
+
+Para a coleta do baú, verificar a posse do lock (seu znode de solicitação) e a versão do estado na transação que atribui o prêmio. O registro de propriedade do tesouro e os atributos do jogador devem mudar juntos. A seleção de classes segue o mesmo princípio.
+
+No MVP, sugere-se que uma sessão expirada durante a partida elimine o participante ativo daquela execução, sem reconexão ao jogo em andamento. Sua ação pendente pode ser descartada pelo líder se ainda não tiver sido processada. O conjunto esperado nas barreiras e nos turnos deve ser recalculado, impedindo que a partida aguarde indefinidamente um processo ausente. Uma desconexão temporária não equivale imediatamente à expiração da sessão.
+
+## 8. Interface de linha de comando
+
+Exemplo ilustrativo (não é uma captura de uma implementação existente):
+
+```text
+==================================================
+                 DUNGEONSYNC
+==================================================
+Sala: room-01 | Andar: 2 | Rodada: 1
+Coordenador: Arthur (Guerreiro)
+Fase: TURNO DOS JOGADORES
+
+INIMIGO: Orc               HP: 150/150
+
+Arthur  [Guerreiro]        HP: 108/120   ATK: 25
+Merlin  [Mago]             HP:  68/80    ATK: 35
+Robin   [Clerigo]          HP: 100/100   ATK: 15
+
+Fila de acoes: 0 comandos pendentes
+
+[1] Atacar
+[2] Defender
+[3] Curar (somente Clerigo)
+[4] Consultar estado
+
+> 1
+[QUEUE] Acao enviada para processamento.
+[GAME] Arthur causou 25 de dano ao Orc.
+==================================================
+```
+
+Os comandos disponíveis dependem da fase da partida. Durante a preparação, o jogador pode confirmar prontidão; durante o combate, enviar ações; e na fase de recompensa, disputar o baú. O processo líder deve continuar executando suas funções em segundo plano, sem ficar bloqueado aguardando a entrada da CLI.
+
+Para facilitar a apresentação acadêmica, a CLI pode incluir mensagens com os prefixos `[BARRIER]`, `[QUEUE]`, `[LOCK]`, `[ELECTION]` e `[GAME]`.
+
+## 9. Escopo de implementação (MVP)
+
+O jogo será implementado em Java. O ambiente de desenvolvimento usa JDK 25, Maven e ZooKeeper 3.9.7.
+
+No Fedora usado para preparar o projeto, as ferramentas foram instaladas localmente em `.tools/`. A partir da raiz do projeto, os comandos de verificação e inicialização são:
+
+```bash
+export JAVA_HOME="$PWD/.tools/jdk-25"
+export PATH="$JAVA_HOME/bin:$PWD/.tools/apache-maven-3.9.16/bin:$PATH"
+export ZOO_LOG_DIR="$PWD/.tools/zk-local/logs"
+export ZOOPIDFILE="$PWD/.tools/zk-local/zookeeper.pid"
+zk_server="$PWD/.tools/apache-zookeeper-3.9.7-bin/bin/zkServer.sh"
+zk_config="$PWD/.tools/zk-local/zoo.cfg"
+
+javac -version
+mvn --version
+"$zk_server" status "$zk_config"
+# Se estiver parado:
+"$zk_server" start "$zk_config"
+```
+
+O servidor local atende em `127.0.0.1:2181`. Para encerrá-lo, use `"$zk_server" stop "$zk_config"` no mesmo terminal.
+
+### 9.1. Funcionalidades previstas
+
+- [ ] Entrada de três jogadores em uma sala.
+- [ ] Registro de presença e eleição automática de líder.
+- [ ] Seleção exclusiva de três classes.
+- [ ] Estado de jogo compartilhado e visualização pela CLI.
+- [ ] Barreira de prontidão por combate.
+- [ ] Fila distribuída de ações com uma ação por jogador a cada rodada.
+- [ ] Turno dos jogadores e turno coletivo do inimigo.
+- [ ] Disputa de baú protegido por lock.
+- [ ] Progressão de dificuldade e pontuação final.
+- [ ] Substituição do líder e recuperação de estado após falha de processo.
+
+### 9.2. Fora do escopo inicial
+
+Interface gráfica, mapas, movimentação, combate em tempo real, PvP, inventário, mana, experiência, revives, inteligência artificial complexa, autenticação, proteção contra jogadores maliciosos, entrada tardia e reconexão de sessões expiradas. Assume-se que os participantes executam o mesmo programa e respeitam seu protocolo.
+
+### 9.3. Ordem sugerida de desenvolvimento
+
+| Etapa | Entrega |
+|---:|---|
+| 1 | Modelar regras e estados do jogo; implementar combate local testável |
+| 2 | Integrar ZooKeeper, estado compartilhado e presença dos jogadores |
+| 3 | Implementar eleição de líder e seleção de classes com lock |
+| 4 | Implementar barreira de prontidão e fila de comandos |
+| 5 | Integrar combate, baú e progressão de andares |
+| 6 | Tratar falhas, testar concorrência e preparar a apresentação |
+
+## 10. Plano de validação e demonstração
+
+| Teste | Procedimento | Resultado esperado |
+|---|---|---|
+| Eleição inicial | Iniciar três instâncias | Apenas uma coordena a partida |
+| Lock de classe | Dois jogadores escolhem a mesma classe | Somente um recebe a classe |
+| Barreira | Dois jogadores confirmam e o terceiro aguarda | O combate só inicia após a última confirmação |
+| Queue | Dois jogadores enviam comandos concorrentemente | Comandos processados sequencialmente, em ordem FIFO |
+| Controle de rodada | Um jogador tenta agir duas vezes | Segunda ação não altera o estado |
+| Lock do baú | Dois jogadores tentam abrir o mesmo baú | Uma única recompensa atribuída |
+| Falha do líder | Encerrar o coordenador durante a partida | Novo líder assume após detecção da falha e retoma o estado |
+| Falha durante consumo | Interromper o líder próximo à atualização de uma ação | Ação não é perdida nem aplicada duas vezes |
+| Falha na barreira | Encerrar um participante ainda não pronto | Após expiração da sessão, a barreira é reavaliada |
+| Fim de jogo | Avançar até a derrota do grupo | Pontuação final consistente entre as instâncias |
+
+A apresentação deve priorizar a demonstração dos quatro mecanismos, em vez de uma partida longa. Para isso, pode-se usar uma configuração de teste com inimigos de menor HP, mantendo as mesmas regras e protocolos.
+
+## 11. Conclusão
+
+O DungeonSync propõe um jogo de implementação deliberadamente simples em que os quatro mecanismos de coordenação distribuída surgem de necessidades reais da aplicação. As barreiras definem quando o grupo pode avançar, as filas ordenam as ações, os locks protegem recursos exclusivos e a eleição de líder determina qual processo coordena o mundo compartilhado.
+
+O projeto permite estudar tanto o funcionamento normal de uma aplicação distribuída quanto condições de corrida, falhas de processos e recuperação de estado. A combinação de combate cooperativo, classes exclusivas e recompensas disputadas oferece uma identidade ao jogo sem ampliar excessivamente o escopo de desenvolvimento.
+
+## 12. Referências e pendências do relatório acadêmico
+
+- PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula Prática 3*. UFABC, 3Q2026. Znodes, sufixos sequenciais e watches.
+- PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula Prática 4*. UFABC, 3Q2026. Barriers, queues, locks e requisitos do projeto final.
+- PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula Prática 5*. UFABC, 3Q2026. Eleição de coordenador e ensemble ZooKeeper.
+- PAVANI, Gustavo Sousa. *MCTA025 — Sistemas Distribuídos, Aula 10*. UFABC, 3Q2026. Exclusão mútua e algoritmos de eleição.
+
+Este documento é a proposta inicial. Conforme o roteiro das aulas práticas 4 e 5, a versão final do relatório deverá incluir instruções de execução, capturas de tela do funcionamento, resultados de testes e respostas dos roteiros das aulas práticas 3, 4 e 5, incluindo as respectivas saídas. O jogo será implementado em Java. Os valores de combate e as decisões de tratamento de falhas ainda devem ser confirmados pelo grupo.
