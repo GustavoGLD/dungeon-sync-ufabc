@@ -363,6 +363,8 @@ No combate, também foram observados a fila e o controle de rodada:
 - **Troca de líder.** Este foi um teste curto, não a validação formal de "Falha durante consumo". Em outra partida, Bruno enviou `atacar` e o processo de Ana, a líder, recebeu `kill -9` antes de consumir a ação. Cerca de 14 segundos depois, Bruno assumiu a liderança e processou a ação uma única vez. Ana, ausente, não foi atacada, e a rodada terminou quando Carla agiu.
 - **Lock do baú.** Com o estado em `fase=BAU` e uma Espada encantada no baú, Ana e Bruno enviaram `abrir` ao mesmo tempo. Só Bruno viu "Você abriu o baú", e Ana viu "O baú já foi aberto por Bruno". O evento com o prêmio apareceu uma única vez em cada terminal. O estado registrou um único `bau.dono`, e o ataque de Bruno passou de 35 para 45. O `abrir` seguinte de Carla encontrou o baú vazio, e um `abrir` fora dessa fase respondeu que não havia baú. A mesma execução percorreu a partida de ponta a ponta (lobby, prontidão, combate e baú) e repetiu a disputa de classe e a sucessão do líder.
 
+O teste funcional automatizado (`teste-ao-vivo/`, descrito no README) repete esses cenários com três processos reais e confere o estado no ZooKeeper e a saída de cada terminal. Em 2026-12-09, com ZooKeeper 3.10.0, ele percorreu os dez cenários da tabela abaixo em quatro partidas e passou nas 48 verificações em cerca de 2 min 30 s. A partida de fim de jogo terminou em `fase=FIM` depois de cerca de 20 rodadas com os três defendendo, e os três terminais mostraram o mesmo placar.
+
 Os cenários a seguir cobrem a validação do MVP completo.
 
 | Teste | Procedimento | Resultado esperado |
