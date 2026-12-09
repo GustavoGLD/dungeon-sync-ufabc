@@ -249,7 +249,12 @@ final class SalaZooKeeper implements AutoCloseable {
             aguardarLock(LOCK_BAU, pedido);
             while (true) {
                 var stat = new Stat();
-                Estado e = Estado.ler(zk.getData(STATE, false, stat));
+                Estado e;
+                try {
+                    e = Estado.ler(zk.getData(STATE, false, stat));
+                } catch (KeeperException.NoNodeException semPartida) {
+                    return new Coleta(Resultado.SEM_BAU, null, null);
+                }
                 if (e.fase() != Estado.Fase.BAU || e.bau() == null) {
                     return new Coleta(Resultado.SEM_BAU, null, null);
                 }
@@ -269,8 +274,6 @@ final class SalaZooKeeper implements AutoCloseable {
                     // O líder gravou o estado durante a coleta: relê e revalida.
                 }
             }
-        } catch (KeeperException.NoNodeException semPartida) {
-            return new Coleta(Resultado.SEM_BAU, null, null);
         } finally {
             liberarLock(pedido);
         }
