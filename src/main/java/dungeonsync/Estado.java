@@ -62,7 +62,7 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
         private static final List<String> NOMES = List.of("Goblin", "Orc", "Esqueleto", "Troll", "Dragão");
 
         static Inimigo doAndar(int andar) {
-            int hp = 100 + 50 * (andar - 1);
+            int hp = andar == 1 ? 80 : 150 + 50 * (andar - 2);
             return new Inimigo(NOMES.get(Math.min(andar, NOMES.size()) - 1), hp, hp, 12 + 5 * (andar - 1));
         }
     }

@@ -77,7 +77,7 @@ Quando aparecer `Seu nome?`, digite um nome diferente em cada terminal para faci
 ## 6. Iniciar a partida
 
 1. Abra três jogadores (seção 3) e escolha uma classe diferente em cada terminal.
-2. Quando a terceira classe é reservada, o líder cria a partida. Os três terminais mostram `[GAME] Partida iniciada! Andar 1: Goblin (HP 100). Digite pronto.`
+2. Quando a terceira classe é reservada, o líder cria a partida. Os três terminais mostram `[GAME] Partida iniciada! Andar 1: Goblin (HP 80). Digite pronto.`
 3. Digite `estado` para ver o andar, a rodada, a fase, o coordenador, o inimigo e os personagens com HP e ataque.
 
 Os eventos da partida aparecem sozinhos em todos os terminais. Para inspecionar o estado guardado no ZooKeeper, rode `get /dungeonsync/state` no cliente do ZooKeeper: `./bin/zkCli.sh -server 127.0.0.1:2181` no pacote da Apache, ou `zkCli -server 127.0.0.1:2181` no Homebrew.
@@ -96,7 +96,7 @@ Os eventos da partida aparecem sozinhos em todos os terminais. Para inspecionar 
 Depois da barreira, cada jogador vivo envia uma ação por rodada: `atacar`, `defender` ou `curar <guerreiro|mago|clérigo>` (só o Clérigo cura). O líder processa as ações na ordem da fila e mostra o resultado em todos os terminais. Quando todos agiram, o inimigo ataca o grupo e começa a próxima rodada.
 
 1. Na rodada 1, digite `atacar` duas vezes no terminal de Ana, `defender` no de Bruno e `curar mago` no de Carla. A segunda ação de Ana é descartada (`já agiu nesta rodada`). Depois disso, o Goblin ataca e Bruno, que defendeu, recebe metade do dano.
-2. Para testar a ordem da fila, envie `atacar` quase ao mesmo tempo em dois terminais. O terminal do líder mostra `[QUEUE] Processada acao-…` em ordem crescente, e os resultados aparecem nessa mesma ordem nos três terminais.
+2. Na rodada 2, envie `atacar` quase ao mesmo tempo nos terminais de Bruno e Carla para testar a fila. O líder mostra `[QUEUE] Processada acao-…` em ordem crescente. Depois que os dois ataques forem aplicados, ataque com Ana para derrotar o Goblin ainda nessa rodada.
 3. Quando o HP do inimigo chega a zero, o combate termina e um baú aparece. As ações que ainda estavam na fila são descartadas.
 4. Para testar a troca de líder, envie uma ação e feche logo em seguida o terminal do líder com `Ctrl+C`. Depois que a sessão expira, o novo líder processa a ação uma única vez.
 

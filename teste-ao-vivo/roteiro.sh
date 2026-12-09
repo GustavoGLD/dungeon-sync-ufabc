@@ -54,7 +54,8 @@ controle_de_rodada() {
   manda A atacar
   manda A atacar
   ate 4 "A segunda ação de Ana é descartada" tem A "Ação de Ana descartada: já agiu nesta rodada"
-  ate 3 "O Goblin perde HP uma única vez" eval '[ "$(campo inimigo.hp)" = $((100 - ATK_A)) ]'
+  ate 3 "O Goblin tem 80 HP iniciais e perde HP uma única vez" \
+    eval '[ "$(campo inimigo.hpMax)" = 80 ] && [ "$(campo inimigo.hp)" = $((80 - ATK_A)) ]'
   manda B defender
   manda C "curar $(pj Bruno classe | tr '[:upper:]' '[:lower:]')"
   ate 6 "O inimigo ataca e abre a rodada 2" eval '[ "$(campo rodada)" = 2 ]'
@@ -73,8 +74,8 @@ fila_fifo() {
   ordem=$(grep -o 'Processada acao-[0-9]* ([^)]*)' "$S/outA.log" | tail -2 | sed 's/Processada //' | paste -sd ' ' -)
   registra nota "" "Ordem no líder: ${ordem/ acao/, depois acao}"
   manda A atacar
-  ate 5 "O Goblin cai: /state em BAU com derrotados=1" \
-    eval 'fase BAU && [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 0 ]'
+  ate 5 "O Goblin cai na rodada 2 e o grupo chega ao baú" \
+    eval 'fase BAU && [ "$(campo rodada)" = 2 ] && [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 0 ]'
   ate 3 "Os três terminais anunciam o baú" nos3 "Um baú apareceu"
   manda B defender
   ate 4 "Ação depois da morte do inimigo é descartada" tem B "descartada: fora do turno dos jogadores"
@@ -146,7 +147,7 @@ falha_no_consumo() {
   registra nota "" "A líder caiu logo depois do envio. Esperando a sessão expirar"
   ate 30 "Bruno assume a liderança" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
   ate 5 "A ação de Bruno é aplicada uma única vez" \
-    eval '[ "$(campo inimigo.hp)" = 65 ] && [ "$(conta C "Bruno causou")" = 1 ] && [ "$(q ".fila | length")" = 0 ]'
+    eval '[ "$(campo inimigo.hp)" = 45 ] && [ "$(conta C "Bruno causou")" = 1 ] && [ "$(q ".fila | length")" = 0 ]'
   manda C defender
   ate 6 "A rodada fecha sem esperar Ana" eval '[ "$(campo rodada)" = 2 ]'
   ate 3 "Ana, desconectada, não sofre dano" eval '[ "$(pj Ana hp)" = 120 ]'

@@ -133,13 +133,14 @@ O primeiro jogador que adquirir o lock e concluir a coleta recebe o prêmio. Ap�
 Para evitar a implementação de comportamentos diferentes para cada monstro, todos os inimigos utilizam a mesma lógica de combate. Seus atributos crescem de acordo com o andar `n`, começando em 1:
 
 ```text
-HP_inimigo(n)   = 100 + 50 * (n - 1)
+HP_inimigo(1)   = 80
+HP_inimigo(n)   = 150 + 50 * (n - 2), para n >= 2
 Dano_inimigo(n) =  12 +  5 * (n - 1)
 ```
 
 | Andar | Inimigo (nome ilustrativo) | HP | Dano base por jogador |
 |---:|---|---:|---:|
-| 1 | Goblin | 100 | 12 |
+| 1 | Goblin | 80 | 12 |
 | 2 | Orc | 150 | 17 |
 | 3 | Esqueleto | 200 | 22 |
 | 4 | Troll | 250 | 27 |
@@ -368,6 +369,8 @@ O teste funcional automatizado (`teste-ao-vivo/`, descrito no README) repete ess
 Os cenários a seguir cobrem a validação do MVP completo.
 
 Após implementar a progressão, o roteiro `./teste-ao-vivo/rodar.sh --sem-navegador` passou nas 52 verificações em 2 min 17 s. A execução usou uma cópia temporária, ZooKeeper 3.9.7 em porta separada e os JARs locais. O Orc surgiu com 150 HP e 17 de dano, os personagens mantiveram HP e bônus, e o novo líder liberou a barreira do segundo andar depois que a sessão do líder anterior expirou.
+
+Após o ajuste para 80 HP no Goblin, as duas primeiras partidas do mesmo roteiro passaram nas 43 verificações em uma instância separada do ZooKeeper 3.9.7. O Goblin caiu na segunda rodada, o Orc manteve 150 HP e 17 de dano, e a ação pendente durante a troca de líder foi aplicada uma única vez.
 
 | Teste | Procedimento | Resultado esperado |
 |---|---|---|
