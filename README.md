@@ -65,3 +65,10 @@ Quando aparecer `Seu nome?`, digite um nome diferente em cada terminal para faci
 Os eventos da partida aparecem sozinhos em todos os terminais. Para inspecionar o estado guardado no ZooKeeper, rode `get /dungeonsync/state` no cliente do ZooKeeper: `./bin/zkCli.sh -server 127.0.0.1:2181` no pacote da Apache, ou `zkCli -server 127.0.0.1:2181` no Homebrew.
 
 **Nova partida.** Quando o lobby fica vazio, o próximo jogador a entrar apaga a partida anterior. Se os jogadores fecharam o terminal ou usaram `Ctrl+C`, espere cerca de 10 segundos para as sessões expirarem antes de abrir um jogador. Para apagar tudo manualmente, rode `deleteall /dungeonsync` no cliente do ZooKeeper.
+
+## 7. Testar a barreira
+
+1. Com a partida iniciada (seção 6), digite `pronto` nos terminais de Ana e Bruno. Cada um vê quem ainda falta, e a partida continua na preparação.
+2. Digite `estado` para conferir a linha `Prontos: Ana, Bruno | Aguardando: Carla`.
+3. Digite `pronto` no terminal de Carla. Os três terminais mostram `[BARRIER] Todos prontos. Rodada 1: escolham suas ações.`
+4. Para testar a falha, comece outra partida, confirme `pronto` em Ana e Bruno e feche o terminal de Carla com `Ctrl+C`. Quando a sessão dela expira, em cerca de 10 segundos, a barreira é liberada sem ela.

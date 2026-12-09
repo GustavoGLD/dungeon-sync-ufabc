@@ -44,6 +44,8 @@ final class SalaZooKeeper implements AutoCloseable {
 
     enum Escolha { RESERVADA, OCUPADA, JA_ESCOLHEU, PARTIDA_EM_ANDAMENTO }
 
+    enum Prontidao { PRONTO, JA_PRONTO, SEM_PARTIDA, FORA_DE_HORA, NAO_PARTICIPA }
+
     private final ZooKeeper zk;
     private final Consumer<String> avisar;
     private final CountDownLatch primeiraConexao = new CountDownLatch(1);
@@ -112,6 +114,42 @@ final class SalaZooKeeper implements AutoCloseable {
         } catch (KeeperException.NoNodeException semPartida) {
             return null;
         }
+    }
+
+    /**
+     * Registra que o jogador está pronto para o combate do andar atual. O nó é efêmero:
+     * se a sessão expirar, a confirmação some junto. Quem libera a barreira é o líder.
+     */
+    Prontidao pronto() throws IOException, KeeperException, InterruptedException {
+        Estado e = lerEstado();
+        if (e == null) {
+            return Prontidao.SEM_PARTIDA;
+        }
+        if (e.fase() != Estado.Fase.PREPARACAO) {
+            return Prontidao.FORA_DE_HORA;
+        }
+        if (e.personagem(meuId()).filter(Estado.Personagem::vivo).isEmpty()) {
+            return Prontidao.NAO_PARTICIPA;
+        }
+        try {
+            zk.create(barreira(e.andar()) + "/" + meuId(), new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
+            return Prontidao.PRONTO;
+        } catch (KeeperException.NodeExistsException jaConfirmou) {
+            return Prontidao.JA_PRONTO;
+        }
+    }
+
+    Set<String> prontos(int andar) throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        try {
+            return Set.copyOf(zk.getChildren(barreira(andar), false));
+        } catch (KeeperException.NoNodeException semBarreira) {
+            return Set.of();
+        }
+    }
+
+    static String barreira(int andar) {
+        return READY + "/andar-" + andar;
     }
 
     /**

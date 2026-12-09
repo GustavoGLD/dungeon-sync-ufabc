@@ -2,9 +2,10 @@ package dungeonsync;
 
 import static dungeonsync.SalaZooKeeper.CLASSES;
 import static dungeonsync.SalaZooKeeper.JOGADORES;
-import static dungeonsync.SalaZooKeeper.READY;
 import static dungeonsync.SalaZooKeeper.STATE;
+import static dungeonsync.SalaZooKeeper.barreira;
 
+import dungeonsync.Estado.Fase;
 import dungeonsync.Estado.Personagem;
 import dungeonsync.SalaZooKeeper.Lido;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,7 @@ import java.util.function.Consumer;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.Op;
+import org.apache.zookeeper.OpResult;
 import org.apache.zookeeper.ZooDefs.Ids;
 import org.apache.zookeeper.ZooKeeper;
 
@@ -37,6 +39,36 @@ final class Coordenador {
     void passo(Lido lido, Set<String> presentes) throws KeeperException, InterruptedException {
         if (lido == null) {
             tentarIniciar();
+            return;
+        }
+        Estado e = lido.estado();
+        if (e.fase() != Fase.FIM && e.esperados(presentes).isEmpty()) {
+            gravar(e.encerrada(), lido.versao());
+        } else if (e.fase() == Fase.PREPARACAO) {
+            liberarBarreira(lido, presentes);
+        }
+    }
+
+    private void liberarBarreira(Lido lido, Set<String> presentes) throws KeeperException, InterruptedException {
+        Estado e = lido.estado();
+        var prontos = zk.getChildren(barreira(e.andar()), true);
+        if (prontos.containsAll(e.esperados(presentes))) {
+            gravar(e.novaRodada(1).comEvento("[BARRIER] Todos prontos. Rodada 1: escolham suas ações."), lido.versao());
+        }
+    }
+
+    /**
+     * Grava o estado só se este processo ainda for o líder e ninguém tiver escrito depois da
+     * leitura. Em conflito devolve {@code null}: a escrita concorrente dispara um novo passo.
+     */
+    private Lido gravar(Estado novo, int versao, Op... extras) throws KeeperException, InterruptedException {
+        var ops = new ArrayList<Op>(List.of(Op.check(meuRegistro, -1), Op.setData(STATE, novo.bytes(), versao)));
+        ops.addAll(List.of(extras));
+        try {
+            var gravado = (OpResult.SetDataResult) zk.multi(ops).get(1);
+            return new Lido(novo, gravado.getStat().getVersion());
+        } catch (KeeperException.BadVersionException | KeeperException.NoNodeException conflito) {
+            return null;
         }
     }
 
@@ -60,7 +92,7 @@ final class Coordenador {
             zk.multi(List.of(
                     Op.check(meuRegistro, -1),
                     Op.create(STATE, estado.bytes(), Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT),
-                    Op.create(READY + "/andar-1", new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT)));
+                    Op.create(barreira(1), new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT)));
         } catch (KeeperException.NodeExistsException e) {
             if (zk.exists(STATE, false) == null) {
                 avisar.accept("[SALA] Estado inconsistente da partida anterior; rode deleteall /dungeonsync no zkCli.");
