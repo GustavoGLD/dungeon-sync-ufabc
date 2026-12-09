@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -18,22 +19,30 @@ import org.apache.zookeeper.WatchedEvent;
 import org.apache.zookeeper.Watcher.Event.EventType;
 import org.apache.zookeeper.Watcher.Event.KeeperState;
 import org.apache.zookeeper.ZooDefs.Ids;
+import org.apache.zookeeper.ZKUtil;
 import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.data.Stat;
 
 final class SalaZooKeeper implements AutoCloseable {
     private static final String ENDERECO = "127.0.0.1:2181";
     private static final String RAIZ = "/dungeonsync";
-    private static final String JOGADORES = RAIZ + "/players";
-    private static final String CLASSES = RAIZ + "/classes";
+    static final String JOGADORES = RAIZ + "/players";
+    static final String CLASSES = RAIZ + "/classes";
+    static final String STATE = RAIZ + "/state";
+    static final String READY = RAIZ + "/ready";
+    static final String QUEUE = RAIZ + "/queue";
     private static final String LOCKS = RAIZ + "/locks";
     private static final String LOCK_CLASSES = LOCKS + "/classes";
+    static final String LOCK_BAU = LOCKS + "/chest";
     private static final String PREFIXO = "jogador-";
     private static final String DESCONECTADO = "ZooKeeper desconectado. O estado do lobby está indisponível.";
     private static final String EXPIRADO = "Sessão expirada. Você saiu do lobby.";
 
     record Jogador(String id, String nome) {}
 
-    enum Escolha { RESERVADA, OCUPADA, JA_ESCOLHEU }
+    record Lido(Estado estado, int versao) {}
+
+    enum Escolha { RESERVADA, OCUPADA, JA_ESCOLHEU, PARTIDA_EM_ANDAMENTO }
 
     private final ZooKeeper zk;
     private final Consumer<String> avisar;
@@ -42,7 +51,9 @@ final class SalaZooKeeper implements AutoCloseable {
 
     private volatile WatchedEvent sessao;
     private volatile String meuRegistro;
+    private Coordenador coordenador;
     private String ultimoLider;
+    private long ultimoSeqVisto;
 
     SalaZooKeeper(Consumer<String> avisar) throws IOException {
         this.avisar = avisar;
@@ -60,16 +71,64 @@ final class SalaZooKeeper implements AutoCloseable {
             throw new IOException("Não foi possível conectar ao ZooKeeper em " + ENDERECO + ".");
         }
 
-        for (String caminho : List.of(RAIZ, JOGADORES, CLASSES, LOCKS, LOCK_CLASSES)) {
+        criarCaminhos(RAIZ, JOGADORES, CLASSES, LOCKS, LOCK_CLASSES, READY, QUEUE, LOCK_BAU);
+        if (zk.getChildren(JOGADORES, false).isEmpty()) {
+            apagarPartidaAnterior();
+        }
+        String registro = zk.create(JOGADORES + "/" + PREFIXO, nome.getBytes(StandardCharsets.UTF_8),
+                Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
+        coordenador = new Coordenador(zk, registro, avisar);
+        meuRegistro = registro;
+        solicitarLeitura();
+    }
+
+    private void criarCaminhos(String... caminhos) throws KeeperException, InterruptedException {
+        for (String caminho : caminhos) {
             try {
                 zk.create(caminho, new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
             } catch (KeeperException.NodeExistsException ignorada) {
                 // Outro cliente já criou o caminho.
             }
         }
-        meuRegistro = zk.create(JOGADORES + "/" + PREFIXO, nome.getBytes(StandardCharsets.UTF_8),
-                Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
-        solicitarLeitura();
+    }
+
+    /** Um estado vivo exige um jogador presente; com o lobby vazio, o que sobrou é de uma partida encerrada. */
+    private void apagarPartidaAnterior() throws KeeperException, InterruptedException {
+        for (String caminho : List.of(STATE, READY, QUEUE)) {
+            try {
+                ZKUtil.deleteRecursive(zk, caminho);
+            } catch (KeeperException.NoNodeException ignorada) {
+                // Outro cliente já apagou o caminho.
+            }
+        }
+        criarCaminhos(READY, QUEUE);
+    }
+
+    /** Lê o estado sem registrar aviso, para a CLI. Devolve {@code null} se não houver partida. */
+    Estado lerEstado() throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        try {
+            return Estado.ler(zk.getData(STATE, false, null));
+        } catch (KeeperException.NoNodeException semPartida) {
+            return null;
+        }
+    }
+
+    /**
+     * Lê o estado e pede aviso na próxima mudança. Sem partida, observa a criação do nó,
+     * para que todos os processos, e não só o líder, recebam os eventos desde o início.
+     */
+    private Lido lerEstadoObservado() throws KeeperException, InterruptedException {
+        while (true) {
+            var stat = new Stat();
+            try {
+                return new Lido(Estado.ler(zk.getData(STATE, true, stat)), stat.getVersion());
+            } catch (KeeperException.NoNodeException semPartida) {
+                if (zk.exists(STATE, true) == null) {
+                    return null;
+                }
+            }
+        }
     }
 
     /** Retorna as classes reservadas e o ID de quem as escolheu. Uma reserva dura até o fim da sessão. */
@@ -98,7 +157,10 @@ final class SalaZooKeeper implements AutoCloseable {
                 Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
         try {
             aguardarLock(pedido);
-            String jogador = meuRegistro.substring(JOGADORES.length() + 1);
+            if (zk.exists(STATE, false) != null) {
+                return Escolha.PARTIDA_EM_ANDAMENTO;
+            }
+            String jogador = meuId();
             var reservas = reservasDeClasse();
             if (reservas.containsValue(jogador)) {
                 return Escolha.JA_ESCOLHEU;
@@ -175,9 +237,13 @@ final class SalaZooKeeper implements AutoCloseable {
         return new String(nome, StandardCharsets.UTF_8);
     }
 
+    private String meuId() {
+        return meuRegistro.substring(JOGADORES.length() + 1);
+    }
+
     private void receberEvento(WatchedEvent evento) {
         switch (evento.getType()) {
-            case NodeChildrenChanged -> solicitarLeitura();
+            case NodeChildrenChanged, NodeDataChanged, NodeCreated, NodeDeleted -> solicitarLeitura();
             case None -> atualizarSessao(evento);
             default -> { }
         }
@@ -210,24 +276,24 @@ final class SalaZooKeeper implements AutoCloseable {
      */
     private synchronized void solicitarLeitura() {
         if (meuRegistro != null && conectada(sessao) && !leitor.isShutdown()) {
-            leitor.execute(this::anunciarLider);
+            leitor.execute(this::reavaliar);
         }
     }
 
     /**
-     * Reavalia a liderança após a entrada no lobby, uma mudança na lista ou uma reconexão.
-     * Se o menor identificador ativo for o mesmo da consulta anterior, termina ali. Se mudou,
-     * busca o nome do sucessor e avisa o terminal, sem esperar que alguém digite {@code estado}.
+     * Reage à entrada no lobby, a uma mudança observada ou a uma reconexão: anuncia o líder,
+     * mostra os eventos novos da partida e, se este processo for o líder, executa um passo
+     * do coordenador. A liderança é recalculada a cada vez, nunca guardada entre leituras.
      */
-    private void anunciarLider() {
+    private void reavaliar() {
         try {
             verificarConexao(sessao);
             var ids = listarIds();
-            if (!ids.isEmpty() && !ids.getFirst().equals(ultimoLider)) {
-                String lider = ids.getFirst();
-                String nome = lerNome(lider);
-                ultimoLider = lider;
-                avisar.accept("[ELECTION] Líder: " + nome);
+            anunciarLider(ids);
+            Lido lido = lerEstadoObservado();
+            mostrarEventos(lido);
+            if (!ids.isEmpty() && ids.getFirst().equals(meuId())) {
+                coordenador.passo(lido, Set.copyOf(ids));
             }
         } catch (KeeperException.NoNodeException ignorada) {
             // O watch da lista solicita outra leitura se o candidato sair.
@@ -235,10 +301,43 @@ final class SalaZooKeeper implements AutoCloseable {
                  | IOException ignorada) {
             // Os eventos da sessão avisam sobre a queda e solicitam a leitura ao reconectar.
         } catch (KeeperException e) {
-            avisar.accept("[SALA] Falha ao consultar a eleição (ZooKeeper: " + e.code() + ").");
+            avisar.accept("[SALA] Falha ao consultar a partida (ZooKeeper: " + e.code() + ").");
+        } catch (RuntimeException e) {
+            avisar.accept("[SALA] " + e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * Se o menor identificador ativo for o mesmo da consulta anterior, termina ali. Se mudou,
+     * busca o nome do sucessor e avisa o terminal, sem esperar que alguém digite {@code estado}.
+     */
+    private void anunciarLider(List<String> ids) throws KeeperException, InterruptedException {
+        if (!ids.isEmpty() && !ids.getFirst().equals(ultimoLider)) {
+            String lider = ids.getFirst();
+            String nome = lerNome(lider);
+            ultimoLider = lider;
+            avisar.accept("[ELECTION] Líder: " + nome);
+        }
+    }
+
+    /** O aviso do ZooKeeper vale uma vez e pode pular versões; a sequência dos eventos evita perdas e repetições. */
+    private void mostrarEventos(Lido lido) {
+        if (lido == null) {
+            return;
+        }
+        Estado e = lido.estado();
+        long primeiro = e.seqEventos() - e.eventos().size() + 1;
+        if (primeiro > ultimoSeqVisto + 1) {
+            avisar.accept("[GAME] (" + (primeiro - ultimoSeqVisto - 1) + " eventos omitidos)");
+        }
+        for (int i = 0; i < e.eventos().size(); i++) {
+            if (primeiro + i > ultimoSeqVisto) {
+                avisar.accept(e.eventos().get(i));
+            }
+        }
+        ultimoSeqVisto = Math.max(ultimoSeqVisto, e.seqEventos());
     }
 
     private static boolean conectada(WatchedEvent evento) {

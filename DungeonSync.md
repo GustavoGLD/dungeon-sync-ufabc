@@ -243,7 +243,7 @@ Uma instância ZooKeeper pode ser utilizada no desenvolvimento inicial. Um ensem
 
 ### 7.1. Organização dos znodes
 
-O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e a eleição, `/dungeonsync/classes` para as reservas e `/dungeonsync/locks/classes` para a disputa pelas classes. Os demais caminhos estão previstos para o combate.
+O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e a eleição, `/dungeonsync/classes` para as reservas e `/dungeonsync/locks/classes` para a disputa pelas classes. O líder cria `/dungeonsync/state` e `/dungeonsync/ready/andar-1` quando as três classes estão reservadas. Os demais caminhos estão previstos para o combate.
 
 ```text
 /dungeonsync
@@ -257,7 +257,7 @@ O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e
     └── /chest              # Exclusão mútua na coleta
 ```
 
-O znode `state` pode conter um pequeno documento JSON com a fase, o andar, a rodada, a pontuação, os atributos dos personagens, o estado do inimigo, as ações já executadas na rodada e os dados do baú (inclusive seu proprietário, se coletado).
+O znode `state` guarda, no formato `java.util.Properties` em UTF-8, a fase, o andar, a rodada, a pontuação, os atributos dos personagens, o estado do inimigo, as ações já executadas na rodada, os dados do baú (inclusive seu proprietário, se coletado) e os últimos 50 eventos da partida. O formato é legível com `get /dungeonsync/state` no `zkCli` e não exige biblioteca JSON.
 
 Os znodes de presença são separados dos dados persistentes dos personagens: a expiração de uma sessão deve remover a presença, não apagar arbitrariamente o histórico e os atributos do jogo.
 
@@ -275,7 +275,9 @@ No MVP, sugere-se que uma sessão expirada durante a partida elimine o participa
 
 ## 8. Interface de linha de comando
 
-A CLI atual pergunta `Seu nome?` ao iniciar. O comando `estado` exibe os jogadores presentes, o líder e as classes disponíveis ou reservadas. `escolher <classe>` tenta reservar Guerreiro, Mago ou Clérigo. `sair` encerra a sessão. Uma mudança de liderança é anunciada automaticamente no terminal.
+A CLI atual pergunta `Seu nome?` ao iniciar. No lobby, o comando `estado` exibe os jogadores presentes, o líder e as classes disponíveis ou reservadas. `escolher <classe>` tenta reservar Guerreiro, Mago ou Clérigo. `sair` encerra a sessão. Uma mudança de liderança é anunciada automaticamente no terminal.
+
+Quando a terceira classe é reservada, o líder cria a partida e as classes ficam travadas. A partir daí, `estado` mostra o andar, a rodada, a fase, o coordenador, o inimigo e os personagens, marcando quem está morto ou desconectado. Os eventos da partida aparecem automaticamente em todos os terminais.
 
 ### Interface prevista para o combate
 
@@ -323,7 +325,7 @@ O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e de
 - [x] Entrada de três jogadores em uma sala.
 - [x] Registro de presença e eleição automática de líder, incluindo a substituição do líder no lobby.
 - [x] Seleção exclusiva de três classes.
-- [ ] Estado de jogo compartilhado e visualização pela CLI.
+- [x] Estado de jogo compartilhado e visualização pela CLI.
 - [ ] Barreira de prontidão por combate.
 - [ ] Fila distribuída de ações com uma ação por jogador a cada rodada.
 - [ ] Turno dos jogadores e turno coletivo do inimigo.
@@ -346,9 +348,11 @@ Interface gráfica, mapas, movimentação, combate em tempo real, PvP, inventár
 
 ## 10. Plano de validação e demonstração
 
-Uma execução do lobby com três processos confirmou um registro por jogador e a eleição automática de um sucessor após a expiração da sessão do líder. Também foram observados a sucessão após o comando `sair`, o uso de nomes com espaços e a aceitação de apelidos repetidos. Os ajustes posteriores da eleição compilaram, e o cenário completo com três clientes ainda precisa ser repetido na revisão atual.
+Uma execução do lobby com três processos confirmou um registro por jogador e a eleição automática de um sucessor após a expiração da sessão do líder. Também foram observados a sucessão após o comando `sair`, o uso de nomes com espaços e a aceitação de apelidos repetidos. Os ajustes posteriores da eleição compilaram. Em 2026-12-09, o cenário completo foi repetido com três clientes e ZooKeeper 3.10.0: após o `kill -9` do processo de Ana, Bruno e Carla viram `[ELECTION] Líder: Bruno` em cerca de 14 segundos.
 
 Na validação da escolha de classe com três instâncias e ZooKeeper 3.9.7, dois jogadores disputaram Mago e só um conseguiu reservá-lo. A CLI recusou uma segunda classe para o mesmo jogador, os três terminais mostraram as mesmas reservas e Mago voltou a ficar livre tanto após `sair` quanto após a expiração de uma sessão.
+
+Na mesma execução, observou-se o início da partida. Depois da terceira reserva de classe, os três terminais mostraram `[GAME] Partida iniciada! Andar 1: Goblin (HP 100). Digite pronto.`, inclusive os dois que não eram líderes. O `get /dungeonsync/state` mostrou `fase=PREPARACAO` e os três personagens com os atributos da classe, e `ls /dungeonsync/ready` mostrou `andar-1`. Um `escolher` depois do início foi recusado com "A partida já começou". Depois de `sair` nos três terminais, o próximo jogador a entrar apagou `/dungeonsync/state`.
 
 Os cenários a seguir cobrem a validação do MVP completo.
 

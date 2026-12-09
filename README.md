@@ -1,6 +1,6 @@
 # DungeonSync
 
-RPG cooperativo por turnos no terminal para a disciplina de Sistemas Distribuídos da UFABC. No lobby, você pode ver os jogadores conectados, acompanhar a eleição de líder e escolher uma classe. As regras do jogo estão na [proposta](DungeonSync.md).
+RPG cooperativo por turnos no terminal para a disciplina de Sistemas Distribuídos da UFABC. No lobby, você pode ver os jogadores conectados, acompanhar a eleição de líder e escolher uma classe. Com as três classes escolhidas, a partida começa. As regras do jogo estão na [proposta](DungeonSync.md).
 
 ## 1. Preparar o ambiente
 
@@ -47,7 +47,7 @@ Quando aparecer `Seu nome?`, digite um nome diferente em cada terminal para faci
 1. Digite `estado` para ver quais classes estão livres. Use `escolher guerreiro`, `escolher mago` ou `escolher clérigo` para reservar uma.
 2. Para testar a disputa, envie `escolher mago` quase ao mesmo tempo em dois terminais. Um jogador recebe Mago e o outro pode escolher uma classe livre.
 3. Tente escolher uma segunda classe no terminal de quem já fez sua escolha. O jogo recusa a tentativa. Use `estado` para conferir as reservas nos três terminais.
-4. Quando um jogador sai do lobby, sua classe volta a ficar disponível assim que a sessão termina.
+4. Quando um jogador sai do lobby antes do início da partida, sua classe volta a ficar disponível assim que a sessão termina. Depois que a partida começa, as classes ficam travadas.
 
 ## 5. Testar a eleição de líder
 
@@ -55,3 +55,13 @@ Quando aparecer `Seu nome?`, digite um nome diferente em cada terminal para faci
 2. Digite `estado` nos três terminais. Todos devem ver Ana como líder.
 3. Pressione `Ctrl+C` no terminal de Ana. Após a sessão dela expirar, os outros jogadores devem ver Bruno assumir automaticamente.
 4. Digite `sair` nos terminais restantes. Para desligar o ZooKeeper, use `Ctrl+C` no terminal do servidor.
+
+## 6. Iniciar a partida
+
+1. Abra três jogadores (seção 3) e escolha uma classe diferente em cada terminal.
+2. Quando a terceira classe é reservada, o líder cria a partida. Os três terminais mostram `[GAME] Partida iniciada! Andar 1: Goblin (HP 100). Digite pronto.`
+3. Digite `estado` para ver o andar, a rodada, a fase, o coordenador, o inimigo e os personagens com HP e ataque.
+
+Os eventos da partida aparecem sozinhos em todos os terminais. Para inspecionar o estado guardado no ZooKeeper, rode `get /dungeonsync/state` no cliente do ZooKeeper: `./bin/zkCli.sh -server 127.0.0.1:2181` no pacote da Apache, ou `zkCli -server 127.0.0.1:2181` no Homebrew.
+
+**Nova partida.** Quando o lobby fica vazio, o próximo jogador a entrar apaga a partida anterior. Se os jogadores fecharam o terminal ou usaram `Ctrl+C`, espere cerca de 10 segundos para as sessões expirarem antes de abrir um jogador. Para apagar tudo manualmente, rode `deleteall /dungeonsync` no cliente do ZooKeeper.
