@@ -5,10 +5,13 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.zookeeper.KeeperException;
 
 public final class Main {
+    private static final String COMANDOS = "estado, escolher <classe>, pronto, sair";
+
     private Main() {}
 
     public static void main(String[] args) {
@@ -41,7 +44,7 @@ public final class Main {
 
         try (var sala = new SalaZooKeeper(System.out::println)) {
             sala.entrar(nome);
-            System.out.printf("[SALA] %s entrou no lobby. Comandos: estado, escolher <classe>, sair.%n", nome);
+            System.out.printf("[SALA] %s entrou no lobby. Comandos: %s.%n", nome, COMANDOS);
 
             String linha;
             while ((linha = terminal.readLine()) != null) {
@@ -50,9 +53,10 @@ public final class Main {
                 switch (partes[0].equals("escolher") ? "escolher" : comando) {
                     case "estado" -> mostrarEstado(sala);
                     case "escolher" -> escolherClasse(sala, partes.length == 2 ? partes[1] : "");
+                    case "pronto" -> confirmarPronto(sala);
                     case "sair" -> { return; }
                     case "" -> { }
-                    default -> System.out.println("Comandos disponíveis: estado, escolher <classe>, sair.");
+                    default -> System.out.println("Comandos disponíveis: " + COMANDOS + ".");
                 }
             }
         }
@@ -73,6 +77,41 @@ public final class Main {
         }
     }
 
+    private static void confirmarPronto(SalaZooKeeper sala) throws InterruptedException {
+        try {
+            switch (sala.pronto()) {
+                case PRONTO -> {
+                    Estado e = sala.lerEstado();
+                    System.out.println("[BARRIER] Você está pronto. Aguardando: "
+                            + nomesNaBarreira(e, presentes(sala.jogadores()), sala.prontos(e.andar()), false));
+                }
+                case JA_PRONTO -> System.out.println("[BARRIER] Você já está pronto.");
+                case SEM_PARTIDA -> System.out.println("[BARRIER] Ainda não há partida. Escolham as três classes.");
+                case FORA_DE_HORA -> System.out.println("[BARRIER] Não há combate aguardando prontidão agora.");
+                case NAO_PARTICIPA -> System.out.println("[BARRIER] Você não tem personagem vivo nesta partida.");
+            }
+        } catch (IOException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        } catch (KeeperException e) {
+            System.out.println("[SALA] Falha ao confirmar prontidão (ZooKeeper: " + e.code() + ").");
+        } catch (IllegalArgumentException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        }
+    }
+
+    /** Nomes dos personagens esperados na barreira que já confirmaram, ou que ainda faltam. */
+    private static String nomesNaBarreira(Estado e, Set<String> presentes, Set<String> prontos, boolean confirmaram) {
+        var esperados = e.esperados(presentes);
+        var nomes = e.personagens().stream()
+                .filter(p -> esperados.contains(p.id()) && prontos.contains(p.id()) == confirmaram)
+                .map(Estado.Personagem::nome).toList();
+        return nomes.isEmpty() ? "ninguém" : String.join(", ", nomes);
+    }
+
+    private static Set<String> presentes(List<SalaZooKeeper.Jogador> jogadores) {
+        return jogadores.stream().map(SalaZooKeeper.Jogador::id).collect(Collectors.toSet());
+    }
+
     /** Mostra a partida, se ela já começou. Antes disso, mostra a liderança e as classes do lobby. */
     private static void mostrarEstado(SalaZooKeeper sala) throws InterruptedException {
         try {
@@ -83,7 +122,7 @@ public final class Main {
             }
             Estado partida = sala.lerEstado();
             if (partida != null) {
-                mostrarPartida(partida, jogadores);
+                mostrarPartida(sala, partida, jogadores);
                 return;
             }
             var nomes = jogadores.stream().map(SalaZooKeeper.Jogador::nome).toList();
@@ -107,8 +146,9 @@ public final class Main {
         }
     }
 
-    private static void mostrarPartida(Estado e, List<SalaZooKeeper.Jogador> jogadores) {
-        var presentes = jogadores.stream().map(SalaZooKeeper.Jogador::id).collect(Collectors.toSet());
+    private static void mostrarPartida(SalaZooKeeper sala, Estado e, List<SalaZooKeeper.Jogador> jogadores)
+            throws IOException, KeeperException, InterruptedException {
+        var presentes = presentes(jogadores);
         var lider = jogadores.getFirst();
         String classeDoLider = e.personagem(lider.id()).map(p -> " (" + p.classe().nome() + ")").orElse("");
         System.out.printf("[GAME] Andar: %d | Rodada: %d | Fase: %s%n", e.andar(), e.rodada(), nomeDaFase(e.fase()));
@@ -118,6 +158,11 @@ public final class Main {
             String situacao = !p.vivo() ? "  (morto)" : presentes.contains(p.id()) ? "" : "  (desconectado)";
             System.out.printf("  %-10s %-12s HP: %3d/%-3d  ATK: %2d%s%n",
                     p.nome(), "[" + p.classe().nome() + "]", p.hp(), p.hpMax(), p.ataque(), situacao);
+        }
+        if (e.fase() == Estado.Fase.PREPARACAO) {
+            var prontos = sala.prontos(e.andar());
+            System.out.printf("  Prontos: %s | Aguardando: %s%n", nomesNaBarreira(e, presentes, prontos, true),
+                    nomesNaBarreira(e, presentes, prontos, false));
         }
     }
 
