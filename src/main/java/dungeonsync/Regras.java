@@ -82,6 +82,31 @@ final class Regras {
                 : r.comEvento("[GAME] Rodada " + r.rodada() + ". Escolham suas ações.");
     }
 
+    /** Aplica o prêmio a quem abriu o baú. Quem chama confere as precondições sob o lock do baú. */
+    static Estado coletarBau(Estado e, String jogador) {
+        if (e.fase() != Fase.BAU || e.bau() == null || e.bau().dono() != null) {
+            throw new IllegalStateException("Não há baú fechado para abrir.");
+        }
+        Personagem p = e.personagem(jogador).filter(Personagem::vivo)
+                .orElseThrow(() -> new IllegalStateException("Só um personagem vivo pode abrir o baú."));
+        Recompensa premio = e.bau().premio();
+        Personagem premiado = switch (premio) {
+            case ESPADA -> new Personagem(p.id(), p.nome(), p.classe(), p.hp(), p.hpMax(), p.ataque() + 10, p.defendendo());
+            case POCAO -> p.comHp(Math.min(p.hpMax(), p.hp() + 50));
+            case ARMADURA -> new Personagem(p.id(), p.nome(), p.classe(), p.hp() + 20, p.hpMax() + 20, p.ataque(), p.defendendo());
+        };
+        String efeito = switch (premio) {
+            case ESPADA -> "+10 ATK";
+            case POCAO -> "HP %d/%d".formatted(premiado.hp(), premiado.hpMax());
+            case ARMADURA -> "+20 HP máximo";
+        };
+        return new Estado(e.fase(), e.andar(), e.rodada(), e.derrotados(), e.personagens(), e.inimigo(), e.agiram(),
+                new Bau(premio, jogador), e.seqEventos(), e.eventos())
+                .comPersonagem(premiado)
+                .comEvento("[LOCK] %s abriu o baú e recebeu %s (%s).".formatted(p.nome(), premio.nome(), efeito))
+                .comEvento("[GAME] Andar " + e.andar() + " concluído. Aguardando o próximo desafio.");
+    }
+
     private static Optional<String> motivoDeDescarte(Estado e, Acao a, Set<String> presentes) {
         var autor = e.personagem(a.jogador());
         if (e.fase() != Fase.TURNO_JOGADORES) {

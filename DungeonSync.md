@@ -3,7 +3,7 @@
 **Disciplina:** MCTA025 — Sistemas Distribuídos (UFABC)  
 **Projeto:** Aplicação distribuída com Apache ZooKeeper  
 **Documento:** Especificação do MVP e acompanhamento da implementação  
-**Situação:** Lobby e escolha de classes implementados em Java; combate e progressão planejados
+**Situação:** Lobby, escolha de classes, preparação com barreira, combate por turnos com fila e baú com lock implementados em Java; progressão de andares planejada
 
 ## 1. Introdução
 
@@ -277,7 +277,7 @@ No MVP, sugere-se que uma sessão expirada durante a partida elimine o participa
 
 A CLI atual pergunta `Seu nome?` ao iniciar. No lobby, o comando `estado` exibe os jogadores presentes, o líder e as classes disponíveis ou reservadas. `escolher <classe>` tenta reservar Guerreiro, Mago ou Clérigo. `sair` encerra a sessão. Uma mudança de liderança é anunciada automaticamente no terminal.
 
-Quando a terceira classe é reservada, o líder cria a partida e as classes ficam travadas. Na preparação, `pronto` confirma a prontidão do jogador para o combate do andar atual. No turno dos jogadores, `atacar`, `defender` e `curar <guerreiro|mago|clérigo>` colocam uma ação na fila. O líder valida e aplica cada ação, e o resultado chega a todos os terminais. A partir do início da partida, `estado` mostra o andar, a rodada, a fase, o coordenador, o inimigo e os personagens, marcando quem está morto ou desconectado. Na preparação, mostra também quem já confirmou e quem ainda falta. No combate, mostra quem já agiu e quantas ações estão na fila. Os eventos da partida aparecem automaticamente em todos os terminais.
+Quando a terceira classe é reservada, o líder cria a partida e as classes ficam travadas. Na preparação, `pronto` confirma a prontidão do jogador para o combate do andar atual. No turno dos jogadores, `atacar`, `defender` e `curar <guerreiro|mago|clérigo>` colocam uma ação na fila. O líder valida e aplica cada ação, e o resultado chega a todos os terminais. Depois da morte do inimigo, `abrir` disputa o baú. A partir do início da partida, `estado` mostra o andar, a rodada, a fase, o coordenador, o inimigo e os personagens, marcando quem está morto ou desconectado. Na preparação, mostra também quem já confirmou e quem ainda falta. No combate, mostra quem já agiu e quantas ações estão na fila. Na fase de recompensa, mostra o prêmio do baú e quem o abriu. Os eventos da partida aparecem automaticamente em todos os terminais.
 
 ### Interface prevista para o combate
 
@@ -329,7 +329,7 @@ O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e de
 - [x] Barreira de prontidão por combate.
 - [x] Fila distribuída de ações com uma ação por jogador a cada rodada.
 - [x] Turno dos jogadores e turno coletivo do inimigo.
-- [ ] Disputa de baú protegido por lock.
+- [x] Disputa de baú protegido por lock.
 - [ ] Progressão de dificuldade e pontuação final.
 - [ ] Substituição do líder e recuperação de estado após falha de processo.
 
@@ -361,6 +361,7 @@ No combate, também foram observados a fila e o controle de rodada:
 - **Controle de rodada.** Na rodada 1, Ana enviou `atacar` duas vezes, Bruno `defender` e Carla `curar mago`. A segunda ação de Ana foi descartada ("já agiu nesta rodada"), e o Goblin ficou com 75/100. A cura de Bruno ficou limitada a 80/80. No turno do inimigo, Ana caiu para 108/120, Bruno para 74/80 (defendendo, recebeu 6) e Carla para 88/100.
 - **Fila.** Na rodada 2, Bruno e Carla enviaram `atacar` ao mesmo tempo. O líder processou `acao-0000000004` (Carla) e depois `acao-0000000005` (Bruno), e os três terminais mostraram os resultados nessa ordem. O ataque de Ana levou o Goblin a 0: o estado passou a `fase=BAU` com `derrotados=1`, sem ataque do inimigo. A ação seguinte de Bruno foi descartada ("fora do turno dos jogadores").
 - **Troca de líder.** Este foi um teste curto, não a validação formal de "Falha durante consumo". Em outra partida, Bruno enviou `atacar` e o processo de Ana, a líder, recebeu `kill -9` antes de consumir a ação. Cerca de 14 segundos depois, Bruno assumiu a liderança e processou a ação uma única vez. Ana, ausente, não foi atacada, e a rodada terminou quando Carla agiu.
+- **Lock do baú.** Com o estado em `fase=BAU` e uma Espada encantada no baú, Ana e Bruno enviaram `abrir` ao mesmo tempo. Só Bruno viu "Você abriu o baú", e Ana viu "O baú já foi aberto por Bruno". O evento com o prêmio apareceu uma única vez em cada terminal. O estado registrou um único `bau.dono`, e o ataque de Bruno passou de 35 para 45. O `abrir` seguinte de Carla encontrou o baú vazio, e um `abrir` fora dessa fase respondeu que não havia baú. A mesma execução percorreu a partida de ponta a ponta (lobby, prontidão, combate e baú) e repetiu a disputa de classe e a sucessão do líder.
 
 Os cenários a seguir cobrem a validação do MVP completo.
 

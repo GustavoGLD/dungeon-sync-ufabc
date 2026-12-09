@@ -46,6 +46,10 @@ final class SalaZooKeeper implements AutoCloseable {
 
     enum Prontidao { PRONTO, JA_PRONTO, SEM_PARTIDA, FORA_DE_HORA, NAO_PARTICIPA }
 
+    enum Resultado { COLETADO, VAZIO, SEM_BAU, NAO_PODE }
+
+    record Coleta(Resultado resultado, Estado.Recompensa premio, String nomeDoDono) {}
+
     private final ZooKeeper zk;
     private final Consumer<String> avisar;
     private final CountDownLatch primeiraConexao = new CountDownLatch(1);
@@ -209,7 +213,7 @@ final class SalaZooKeeper implements AutoCloseable {
         String pedido = zk.create(LOCK_CLASSES + "/pedido-", new byte[0],
                 Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
         try {
-            aguardarLock(pedido);
+            aguardarLock(LOCK_CLASSES, pedido);
             if (zk.exists(STATE, false) != null) {
                 return Escolha.PARTIDA_EM_ANDAMENTO;
             }
@@ -229,33 +233,80 @@ final class SalaZooKeeper implements AutoCloseable {
                             Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)));
             return Escolha.RESERVADA;
         } finally {
-            try {
-                zk.delete(pedido, -1);
-            } catch (KeeperException.NoNodeException ignorada) {
-                // O fim da sessão já removeu o pedido.
-            }
+            liberarLock(pedido);
         }
     }
 
+    /**
+     * Disputa o baú direto com os outros jogadores, sem passar pela fila. Com o lock, relê o estado
+     * e grava prêmio e efeito numa transação que confere o pedido, a presença e a versão lida.
+     */
+    Coleta abrirBau() throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        String pedido = zk.create(LOCK_BAU + "/pedido-", new byte[0],
+                Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
+        try {
+            aguardarLock(LOCK_BAU, pedido);
+            while (true) {
+                var stat = new Stat();
+                Estado e = Estado.ler(zk.getData(STATE, false, stat));
+                if (e.fase() != Estado.Fase.BAU || e.bau() == null) {
+                    return new Coleta(Resultado.SEM_BAU, null, null);
+                }
+                if (e.bau().dono() != null) {
+                    return new Coleta(Resultado.VAZIO, e.bau().premio(), nomeDe(e, e.bau().dono()));
+                }
+                if (e.personagem(meuId()).filter(Estado.Personagem::vivo).isEmpty()) {
+                    return new Coleta(Resultado.NAO_PODE, null, null);
+                }
+                try {
+                    zk.multi(List.of(
+                            Op.check(pedido, -1),
+                            Op.check(meuRegistro, -1),
+                            Op.setData(STATE, Regras.coletarBau(e, meuId()).bytes(), stat.getVersion())));
+                    return new Coleta(Resultado.COLETADO, e.bau().premio(), nomeDe(e, meuId()));
+                } catch (KeeperException.BadVersionException estadoMudou) {
+                    // O líder gravou o estado durante a coleta: relê e revalida.
+                }
+            }
+        } catch (KeeperException.NoNodeException semPartida) {
+            return new Coleta(Resultado.SEM_BAU, null, null);
+        } finally {
+            liberarLock(pedido);
+        }
+    }
+
+    private static String nomeDe(Estado e, String id) {
+        return e.personagem(id).map(Estado.Personagem::nome).orElse(id);
+    }
+
     /** O menor pedido tem o lock. Os demais esperam a saída de quem está logo à frente. */
-    private void aguardarLock(String pedido) throws IOException, KeeperException, InterruptedException {
-        String id = pedido.substring(LOCK_CLASSES.length() + 1);
+    private void aguardarLock(String raiz, String pedido) throws IOException, KeeperException, InterruptedException {
+        String id = pedido.substring(raiz.length() + 1);
         while (true) {
             verificarConexao(sessao);
-            var fila = zk.getChildren(LOCK_CLASSES, false).stream().sorted().toList();
+            var fila = zk.getChildren(raiz, false).stream().sorted().toList();
             int posicao = fila.indexOf(id);
             if (posicao == 0) {
                 return;
             }
             if (posicao < 0) {
-                throw new IOException("O pedido de reserva foi perdido.");
+                throw new IOException("O pedido do lock foi perdido.");
             }
 
             var aviso = new CountDownLatch(1);
-            String anterior = LOCK_CLASSES + "/" + fila.get(posicao - 1);
+            String anterior = raiz + "/" + fila.get(posicao - 1);
             if (zk.exists(anterior, evento -> aviso.countDown()) != null && !aviso.await(10, TimeUnit.SECONDS)) {
-                throw new IOException("Tempo esgotado aguardando a reserva de classe.");
+                throw new IOException("Tempo esgotado aguardando o lock.");
             }
+        }
+    }
+
+    private void liberarLock(String pedido) throws KeeperException, InterruptedException {
+        try {
+            zk.delete(pedido, -1);
+        } catch (KeeperException.NoNodeException ignorada) {
+            // O fim da sessão já removeu o pedido.
         }
     }
 

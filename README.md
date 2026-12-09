@@ -83,3 +83,13 @@ Depois da barreira, cada jogador vivo envia uma ação por rodada: `atacar`, `de
 4. Para testar a troca de líder, envie uma ação e feche logo em seguida o terminal do líder com `Ctrl+C`. Depois que a sessão expira, o novo líder processa a ação uma única vez.
 
 `estado` mostra quem já agiu na rodada e quantas ações estão na fila.
+
+## 9. Testar o baú
+
+Quando o inimigo é derrotado, aparece um baú com uma única recompensa. Os jogadores vivos o disputam diretamente com `abrir`, sem passar pela fila.
+
+1. Digite `abrir` quase ao mesmo tempo nos terminais de Ana e Bruno. Só um deles vê `[LOCK] Você abriu o baú: …`. O outro vê `[LOCK] O baú já foi aberto por …`.
+2. Os três terminais mostram uma única vez quem recebeu o prêmio e o efeito dele. Confira em `estado` o ataque ou o HP do vencedor e a linha do baú.
+3. Um terceiro `abrir` encontra o baú vazio. `abrir` fora dessa fase responde que não há baú.
+
+O próximo andar ainda não foi implementado: a partida fica parada depois da coleta.
