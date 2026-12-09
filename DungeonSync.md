@@ -277,7 +277,7 @@ No MVP, sugere-se que uma sessão expirada durante a partida elimine o participa
 
 A CLI atual pergunta `Seu nome?` ao iniciar. No lobby, o comando `estado` exibe os jogadores presentes, o líder e as classes disponíveis ou reservadas. `escolher <classe>` tenta reservar Guerreiro, Mago ou Clérigo. `sair` encerra a sessão. Uma mudança de liderança é anunciada automaticamente no terminal.
 
-Quando a terceira classe é reservada, o líder cria a partida e as classes ficam travadas. Na preparação, `pronto` confirma a prontidão do jogador para o combate do andar atual. A partir do início da partida, `estado` mostra o andar, a rodada, a fase, o coordenador, o inimigo e os personagens, marcando quem está morto ou desconectado. Na preparação, mostra também quem já confirmou e quem ainda falta. Os eventos da partida aparecem automaticamente em todos os terminais.
+Quando a terceira classe é reservada, o líder cria a partida e as classes ficam travadas. Na preparação, `pronto` confirma a prontidão do jogador para o combate do andar atual. No turno dos jogadores, `atacar`, `defender` e `curar <guerreiro|mago|clérigo>` colocam uma ação na fila. O líder valida e aplica cada ação, e o resultado chega a todos os terminais. A partir do início da partida, `estado` mostra o andar, a rodada, a fase, o coordenador, o inimigo e os personagens, marcando quem está morto ou desconectado. Na preparação, mostra também quem já confirmou e quem ainda falta. No combate, mostra quem já agiu e quantas ações estão na fila. Os eventos da partida aparecem automaticamente em todos os terminais.
 
 ### Interface prevista para o combate
 
@@ -327,8 +327,8 @@ O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e de
 - [x] Seleção exclusiva de três classes.
 - [x] Estado de jogo compartilhado e visualização pela CLI.
 - [x] Barreira de prontidão por combate.
-- [ ] Fila distribuída de ações com uma ação por jogador a cada rodada.
-- [ ] Turno dos jogadores e turno coletivo do inimigo.
+- [x] Fila distribuída de ações com uma ação por jogador a cada rodada.
+- [x] Turno dos jogadores e turno coletivo do inimigo.
 - [ ] Disputa de baú protegido por lock.
 - [ ] Progressão de dificuldade e pontuação final.
 - [ ] Substituição do líder e recuperação de estado após falha de processo.
@@ -355,6 +355,12 @@ Na validação da escolha de classe com três instâncias e ZooKeeper 3.9.7, doi
 Na mesma execução, observou-se o início da partida. Depois da terceira reserva de classe, os três terminais mostraram `[GAME] Partida iniciada! Andar 1: Goblin (HP 100). Digite pronto.`, inclusive os dois que não eram líderes. O `get /dungeonsync/state` mostrou `fase=PREPARACAO` e os três personagens com os atributos da classe, e `ls /dungeonsync/ready` mostrou `andar-1`. Um `escolher` depois do início foi recusado com "A partida já começou". Depois de `sair` nos três terminais, o próximo jogador a entrar apagou `/dungeonsync/state`.
 
 A barreira de prontidão também foi observada. Com Ana e Bruno prontos, o estado continuou em `fase=PREPARACAO`, nenhum terminal mostrou a liberação e `estado` exibiu `Prontos: Ana, Bruno | Aguardando: Carla`. Quando Carla confirmou, os três terminais mostraram `[BARRIER] Todos prontos. Rodada 1: escolham suas ações.` e o estado passou a `fase=TURNO_JOGADORES` com `rodada=1`. Em outra partida, Ana e Bruno confirmaram e o processo de Carla recebeu `kill -9`. A barreira foi liberada cerca de 7 segundos depois, quando a sessão expirou, e `estado` passou a marcar Carla como desconectada. Um segundo `pronto` respondeu "Você já está pronto", e `pronto` antes da partida respondeu que ainda não há partida.
+
+No combate, também foram observados a fila e o controle de rodada:
+
+- **Controle de rodada.** Na rodada 1, Ana enviou `atacar` duas vezes, Bruno `defender` e Carla `curar mago`. A segunda ação de Ana foi descartada ("já agiu nesta rodada"), e o Goblin ficou com 75/100. A cura de Bruno ficou limitada a 80/80. No turno do inimigo, Ana caiu para 108/120, Bruno para 74/80 (defendendo, recebeu 6) e Carla para 88/100.
+- **Fila.** Na rodada 2, Bruno e Carla enviaram `atacar` ao mesmo tempo. O líder processou `acao-0000000004` (Carla) e depois `acao-0000000005` (Bruno), e os três terminais mostraram os resultados nessa ordem. O ataque de Ana levou o Goblin a 0: o estado passou a `fase=BAU` com `derrotados=1`, sem ataque do inimigo. A ação seguinte de Bruno foi descartada ("fora do turno dos jogadores").
+- **Troca de líder.** Este foi um teste curto, não a validação formal de "Falha durante consumo". Em outra partida, Bruno enviou `atacar` e o processo de Ana, a líder, recebeu `kill -9` antes de consumir a ação. Cerca de 14 segundos depois, Bruno assumiu a liderança e processou a ação uma única vez. Ana, ausente, não foi atacada, e a rodada terminou quando Carla agiu.
 
 Os cenários a seguir cobrem a validação do MVP completo.
 

@@ -72,3 +72,14 @@ Os eventos da partida aparecem sozinhos em todos os terminais. Para inspecionar 
 2. Digite `estado` para conferir a linha `Prontos: Ana, Bruno | Aguardando: Carla`.
 3. Digite `pronto` no terminal de Carla. Os três terminais mostram `[BARRIER] Todos prontos. Rodada 1: escolham suas ações.`
 4. Para testar a falha, comece outra partida, confirme `pronto` em Ana e Bruno e feche o terminal de Carla com `Ctrl+C`. Quando a sessão dela expira, em cerca de 10 segundos, a barreira é liberada sem ela.
+
+## 8. Testar a fila e o combate
+
+Depois da barreira, cada jogador vivo envia uma ação por rodada: `atacar`, `defender` ou `curar <guerreiro|mago|clérigo>` (só o Clérigo cura). O líder processa as ações na ordem da fila e mostra o resultado em todos os terminais. Quando todos agiram, o inimigo ataca o grupo e começa a próxima rodada.
+
+1. Na rodada 1, digite `atacar` duas vezes no terminal de Ana, `defender` no de Bruno e `curar mago` no de Carla. A segunda ação de Ana é descartada (`já agiu nesta rodada`). Depois disso, o Goblin ataca e Bruno, que defendeu, recebe metade do dano.
+2. Para testar a ordem da fila, envie `atacar` quase ao mesmo tempo em dois terminais. O terminal do líder mostra `[QUEUE] Processada acao-…` em ordem crescente, e os resultados aparecem nessa mesma ordem nos três terminais.
+3. Quando o HP do inimigo chega a zero, o combate termina e um baú aparece. As ações que ainda estavam na fila são descartadas.
+4. Para testar a troca de líder, envie uma ação e feche logo em seguida o terminal do líder com `Ctrl+C`. Depois que a sessão expira, o novo líder processa a ação uma única vez.
+
+`estado` mostra quem já agiu na rodada e quantas ações estão na fila.

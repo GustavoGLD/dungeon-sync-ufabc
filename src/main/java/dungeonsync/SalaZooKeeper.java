@@ -139,6 +139,21 @@ final class SalaZooKeeper implements AutoCloseable {
         }
     }
 
+    /** Coloca a ação na fila. Quem a valida é o líder, ao consumi-la. Sem partida, devolve {@code null}. */
+    String enviarAcao(Regras.Tipo tipo, Classe alvo) throws IOException, KeeperException, InterruptedException {
+        Estado e = lerEstado();
+        if (e == null) {
+            return null;
+        }
+        var acao = new Regras.Acao(meuId(), e.andar(), e.rodada(), tipo, alvo);
+        return zk.create(QUEUE + "/acao-", acao.bytes(), Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT_SEQUENTIAL);
+    }
+
+    int acoesPendentes() throws IOException, KeeperException, InterruptedException {
+        verificarConexao(sessao);
+        return zk.getChildren(QUEUE, false).size();
+    }
+
     Set<String> prontos(int andar) throws IOException, KeeperException, InterruptedException {
         verificarConexao(sessao);
         try {
