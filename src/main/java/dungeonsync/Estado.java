@@ -45,6 +45,14 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
             return hp > 0;
         }
 
+        Personagem comHp(int novoHp) {
+            return new Personagem(id, nome, classe, novoHp, hpMax, ataque, defendendo);
+        }
+
+        Personagem comDefesa(boolean defende) {
+            return new Personagem(id, nome, classe, hp, hpMax, ataque, defende);
+        }
+
         static Personagem novo(String id, String nome, Classe classe) {
             return new Personagem(id, nome, classe, classe.hpInicial(), classe.hpInicial(), classe.ataque(), false);
         }
@@ -140,12 +148,7 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
     }
 
     static Estado ler(byte[] dados) {
-        var p = new Properties();
-        try {
-            p.load(new StringReader(new String(dados, StandardCharsets.UTF_8)));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        var p = carregar(dados);
         var personagens = lista(texto(p, "personagens")).stream().map(id -> lerPersonagem(p, id)).toList();
         var inimigo = new Inimigo(texto(p, "inimigo.nome"), inteiro(p, "inimigo.hp"),
                 inteiro(p, "inimigo.hpMax"), inteiro(p, "inimigo.dano"));
@@ -171,8 +174,18 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
                 booleano(p, chave + "defendendo"));
     }
 
+    static Properties carregar(byte[] dados) {
+        var p = new Properties();
+        try {
+            p.load(new StringReader(new String(dados, StandardCharsets.UTF_8)));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return p;
+    }
+
     /** {@code store(Writer)} mantém os acentos em UTF-8; com um OutputStream eles virariam {@code \\uXXXX}. */
-    private static byte[] gravar(Properties p) {
+    static byte[] gravar(Properties p) {
         var texto = new StringWriter();
         try {
             p.store(texto, null);
@@ -186,19 +199,19 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
         return texto.isEmpty() ? List.of() : Arrays.asList(texto.split(","));
     }
 
-    private static String texto(Properties p, String chave) {
+    static String texto(Properties p, String chave) {
         String valor = p.getProperty(chave);
         if (valor == null) {
-            throw new IllegalArgumentException("Estado inválido: falta a chave " + chave + ".");
+            throw new IllegalArgumentException("Dados inválidos: falta a chave " + chave + ".");
         }
         return valor;
     }
 
-    private static int inteiro(Properties p, String chave) {
+    static int inteiro(Properties p, String chave) {
         try {
             return Integer.parseInt(texto(p, chave));
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Estado inválido: " + chave + " não é um número.", e);
+            throw new IllegalArgumentException("Dados inválidos: " + chave + " não é um número.", e);
         }
     }
 
@@ -206,16 +219,16 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
         return switch (texto(p, chave)) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw new IllegalArgumentException("Estado inválido: " + chave + " não é true nem false.");
+            default -> throw new IllegalArgumentException("Dados inválidos: " + chave + " não é true nem false.");
         };
     }
 
-    private static <E extends Enum<E>> E constante(Class<E> tipo, Properties p, String chave) {
+    static <E extends Enum<E>> E constante(Class<E> tipo, Properties p, String chave) {
         String valor = texto(p, chave);
         try {
             return Enum.valueOf(tipo, valor);
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Estado inválido: valor desconhecido em " + chave + ".", e);
+            throw new IllegalArgumentException("Dados inválidos: valor desconhecido em " + chave + ".", e);
         }
     }
 }
