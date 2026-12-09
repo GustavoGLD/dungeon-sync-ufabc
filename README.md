@@ -93,3 +93,17 @@ Quando o inimigo é derrotado, aparece um baú com uma única recompensa. Os jog
 3. Um terceiro `abrir` encontra o baú vazio. `abrir` fora dessa fase responde que não há baú.
 
 O próximo andar ainda não foi implementado: a partida fica parada depois da coleta.
+
+## 10. Teste funcional ao vivo
+
+`teste-ao-vivo/` roda o teste funcional completo com três jogadores reais (Ana, Bruno e Carla) contra o ZooKeeper local. Uma página animada mostra a execução: os personagens, o inimigo, a barreira, o baú, a fila, a árvore do ZooKeeper e os três terminais.
+
+```bash
+./teste-ao-vivo/rodar.sh                  # abre a página e roda o teste
+./teste-ao-vivo/rodar.sh --sem-navegador  # só o teste; sai com 0 se todas as verificações passarem
+```
+
+- O teste precisa do ZooKeeper em `127.0.0.1:2181`, de `jq` e de `curl`. A página fica em <http://127.0.0.1:8765/>. Para usar outra porta, defina `PORTA`.
+- O roteiro percorre os dez cenários do [plano de validação](DungeonSync.md#10-plano-de-validação-e-demonstração) em quatro partidas: ponta a ponta, falha durante o consumo, falha na barreira e fim de jogo. Leva cerca de dois minutos e meio.
+- Cada partida começa com `/dungeonsync` apagado. Não rode o teste durante uma partida de verdade.
+- Os logs e o roteiro da última execução ficam em `.local/ao-vivo/`. Na página, o botão "Rodar de novo" repete o teste.
