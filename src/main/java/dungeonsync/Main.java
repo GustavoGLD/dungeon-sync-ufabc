@@ -10,7 +10,7 @@ import java.util.stream.Collectors;
 import org.apache.zookeeper.KeeperException;
 
 public final class Main {
-    private static final String COMANDOS = "estado, escolher <classe>, pronto, atacar, defender, curar <classe>, sair";
+    private static final String COMANDOS = "estado, escolher <classe>, pronto, atacar, defender, curar <classe>, abrir, sair";
     private static final Set<String> COM_ARGUMENTO = Set.of("escolher", "curar");
 
     private Main() {}
@@ -59,6 +59,7 @@ public final class Main {
                     case "atacar" -> enviarAcao(sala, Regras.Tipo.ATACAR, null);
                     case "defender" -> enviarAcao(sala, Regras.Tipo.DEFENDER, null);
                     case "curar" -> curar(sala, argumento);
+                    case "abrir" -> abrirBau(sala);
                     case "sair" -> { return; }
                     case "" -> { }
                     default -> System.out.println("Comandos disponíveis: " + COMANDOS + ".");
@@ -122,6 +123,24 @@ public final class Main {
             System.out.println("[SALA] " + e.getMessage());
         } catch (KeeperException e) {
             System.out.println("[SALA] Falha ao enviar a ação (ZooKeeper: " + e.code() + ").");
+        } catch (IllegalArgumentException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        }
+    }
+
+    private static void abrirBau(SalaZooKeeper sala) throws InterruptedException {
+        try {
+            var coleta = sala.abrirBau();
+            switch (coleta.resultado()) {
+                case COLETADO -> System.out.println("[LOCK] Você abriu o baú: " + coleta.premio().nome() + ".");
+                case VAZIO -> System.out.println("[LOCK] O baú já foi aberto por " + coleta.nomeDoDono() + ".");
+                case SEM_BAU -> System.out.println("[LOCK] Não há baú para abrir agora.");
+                case NAO_PODE -> System.out.println("[LOCK] Só personagens vivos da partida podem abrir o baú.");
+            }
+        } catch (IOException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        } catch (KeeperException e) {
+            System.out.println("[SALA] Falha ao abrir o baú (ZooKeeper: " + e.code() + ").");
         } catch (IllegalArgumentException e) {
             System.out.println("[SALA] " + e.getMessage());
         }
@@ -196,6 +215,11 @@ public final class Main {
             var agiram = e.personagens().stream().filter(p -> e.agiram().contains(p.id()))
                     .map(Estado.Personagem::nome).toList();
             System.out.printf("  Já agiram: %s%n", agiram.isEmpty() ? "ninguém" : String.join(", ", agiram));
+        }
+        if (e.bau() != null) {
+            String dono = e.bau().dono() == null ? "fechado"
+                    : "aberto por " + e.personagem(e.bau().dono()).map(Estado.Personagem::nome).orElse("?");
+            System.out.printf("  Baú: %s (%s)%n", e.bau().premio().nome(), dono);
         }
         System.out.printf("  Fila de ações: %d pendentes%n", sala.acoesPendentes());
     }
