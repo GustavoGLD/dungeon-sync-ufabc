@@ -2,6 +2,7 @@ package dungeonsync;
 
 import static dungeonsync.SalaZooKeeper.CLASSES;
 import static dungeonsync.SalaZooKeeper.JOGADORES;
+import static dungeonsync.SalaZooKeeper.QUEUE;
 import static dungeonsync.SalaZooKeeper.STATE;
 import static dungeonsync.SalaZooKeeper.barreira;
 
@@ -41,11 +42,58 @@ final class Coordenador {
             tentarIniciar();
             return;
         }
-        Estado e = lido.estado();
+        Lido atual = consumirFila(lido, presentes);
+        if (atual == null) {
+            return;
+        }
+        Estado e = atual.estado();
         if (e.fase() != Fase.FIM && e.esperados(presentes).isEmpty()) {
-            gravar(e.encerrada(), lido.versao());
+            gravar(e.encerrada(), atual.versao());
         } else if (e.fase() == Fase.PREPARACAO) {
-            liberarBarreira(lido, presentes);
+            liberarBarreira(atual, presentes);
+        } else if (e.fase() == Fase.TURNO_JOGADORES && Regras.todosAgiram(e, presentes)) {
+            gravar(Regras.ataqueInimigo(e, presentes), atual.versao());
+        }
+    }
+
+    /**
+     * Processa a fila em ordem de sufixo, em qualquer fase. O efeito e a remoção do item vão
+     * na mesma transação: numa troca de líder, cada ação é aplicada exatamente uma vez.
+     */
+    private Lido consumirFila(Lido lido, Set<String> presentes) throws KeeperException, InterruptedException {
+        Lido atual = lido;
+        for (String item : zk.getChildren(QUEUE, true).stream().sorted().toList()) {
+            String caminho = QUEUE + "/" + item;
+            byte[] dados;
+            try {
+                dados = zk.getData(caminho, false, null);
+            } catch (KeeperException.NoNodeException jaConsumido) {
+                continue;
+            }
+            Estado antes = atual.estado();
+            atual = gravar(aplicar(antes, dados, presentes), atual.versao(), Op.delete(caminho, -1));
+            if (atual == null) {
+                return null;
+            }
+            avisar.accept("[QUEUE] Processada " + item + " (" + autor(antes, dados) + ")");
+        }
+        return atual;
+    }
+
+    private static Estado aplicar(Estado e, byte[] dados, Set<String> presentes) {
+        try {
+            return Regras.aplicarAcao(e, Regras.Acao.ler(dados), presentes);
+        } catch (IllegalArgumentException malformada) {
+            return e.comEvento("[QUEUE] Ação malformada descartada.");
+        }
+    }
+
+    private static String autor(Estado e, byte[] dados) {
+        try {
+            String id = Regras.Acao.ler(dados).jogador();
+            return e.personagem(id).map(Personagem::nome).orElse(id);
+        } catch (IllegalArgumentException malformada) {
+            return "ação malformada";
         }
     }
 

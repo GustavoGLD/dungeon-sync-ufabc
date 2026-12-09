@@ -10,7 +10,8 @@ import java.util.stream.Collectors;
 import org.apache.zookeeper.KeeperException;
 
 public final class Main {
-    private static final String COMANDOS = "estado, escolher <classe>, pronto, sair";
+    private static final String COMANDOS = "estado, escolher <classe>, pronto, atacar, defender, curar <classe>, sair";
+    private static final Set<String> COM_ARGUMENTO = Set.of("escolher", "curar");
 
     private Main() {}
 
@@ -50,10 +51,14 @@ public final class Main {
             while ((linha = terminal.readLine()) != null) {
                 String comando = linha.strip().toLowerCase(Locale.ROOT);
                 String[] partes = comando.split("\\s+", 2);
-                switch (partes[0].equals("escolher") ? "escolher" : comando) {
+                String argumento = partes.length == 2 ? partes[1] : "";
+                switch (COM_ARGUMENTO.contains(partes[0]) ? partes[0] : comando) {
                     case "estado" -> mostrarEstado(sala);
-                    case "escolher" -> escolherClasse(sala, partes.length == 2 ? partes[1] : "");
+                    case "escolher" -> escolherClasse(sala, argumento);
                     case "pronto" -> confirmarPronto(sala);
+                    case "atacar" -> enviarAcao(sala, Regras.Tipo.ATACAR, null);
+                    case "defender" -> enviarAcao(sala, Regras.Tipo.DEFENDER, null);
+                    case "curar" -> curar(sala, argumento);
                     case "sair" -> { return; }
                     case "" -> { }
                     default -> System.out.println("Comandos disponíveis: " + COMANDOS + ".");
@@ -94,6 +99,29 @@ public final class Main {
             System.out.println("[SALA] " + e.getMessage());
         } catch (KeeperException e) {
             System.out.println("[SALA] Falha ao confirmar prontidão (ZooKeeper: " + e.code() + ").");
+        } catch (IllegalArgumentException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        }
+    }
+
+    private static void curar(SalaZooKeeper sala, String nome) throws InterruptedException {
+        Classe alvo = Classe.ler(nome);
+        if (alvo == null) {
+            System.out.println("Use: curar guerreiro, curar mago ou curar clérigo.");
+            return;
+        }
+        enviarAcao(sala, Regras.Tipo.CURAR, alvo);
+    }
+
+    /** Só envia: o líder valida a ação e o resultado chega a todos pelos eventos da partida. */
+    private static void enviarAcao(SalaZooKeeper sala, Regras.Tipo tipo, Classe alvo) throws InterruptedException {
+        try {
+            System.out.println(sala.enviarAcao(tipo, alvo) == null
+                    ? "[QUEUE] Ainda não há partida." : "[QUEUE] Ação enviada para processamento.");
+        } catch (IOException e) {
+            System.out.println("[SALA] " + e.getMessage());
+        } catch (KeeperException e) {
+            System.out.println("[SALA] Falha ao enviar a ação (ZooKeeper: " + e.code() + ").");
         } catch (IllegalArgumentException e) {
             System.out.println("[SALA] " + e.getMessage());
         }
@@ -164,6 +192,12 @@ public final class Main {
             System.out.printf("  Prontos: %s | Aguardando: %s%n", nomesNaBarreira(e, presentes, prontos, true),
                     nomesNaBarreira(e, presentes, prontos, false));
         }
+        if (e.fase() == Estado.Fase.TURNO_JOGADORES) {
+            var agiram = e.personagens().stream().filter(p -> e.agiram().contains(p.id()))
+                    .map(Estado.Personagem::nome).toList();
+            System.out.printf("  Já agiram: %s%n", agiram.isEmpty() ? "ninguém" : String.join(", ", agiram));
+        }
+        System.out.printf("  Fila de ações: %d pendentes%n", sala.acoesPendentes());
     }
 
     private static String nomeDaFase(Estado.Fase fase) {
