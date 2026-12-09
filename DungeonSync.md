@@ -3,7 +3,7 @@
 **Disciplina:** MCTA025 — Sistemas Distribuídos (UFABC)  
 **Projeto:** Aplicação distribuída com Apache ZooKeeper  
 **Documento:** Especificação do MVP e acompanhamento da implementação  
-**Situação:** Lobby, escolha de classes, preparação com barreira, combate por turnos com fila e baú com lock implementados em Java; progressão de andares planejada
+**Situação:** Lobby, escolha de classes, preparação com barreira, combate por turnos com fila, baú com lock e progressão de andares implementados em Java
 
 ## 1. Introdução
 
@@ -126,7 +126,7 @@ Ao derrotar um inimigo, o grupo encontra um baú com uma única recompensa. Os j
 
 O tesouro é aplicado imediatamente ao personagem que o coletar, sem necessidade de inventário. O líder determina o conteúdo do baú ao criá-lo; para simplificar, pode alternar as recompensas em uma sequência fixa.
 
-O primeiro jogador que adquirir o lock e concluir a coleta recebe o prêmio. Os demais encontram o baú vazio. O próximo andar só começa após a coleta registrada no estado compartilhado.
+O primeiro jogador que adquirir o lock e concluir a coleta recebe o prêmio. Após a coleta registrada no estado compartilhado, o líder atualiza o estado para o próximo andar e cria sua barreira vazia na mesma transação. Os demais encontram o baú já aberto ou o próximo andar em preparação.
 
 ### 5.6. Progressão da dificuldade
 
@@ -243,7 +243,7 @@ Uma instância ZooKeeper pode ser utilizada no desenvolvimento inicial. Um ensem
 
 ### 7.1. Organização dos znodes
 
-O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e a eleição, `/dungeonsync/classes` para as reservas e `/dungeonsync/locks/classes` para a disputa pelas classes. O líder cria `/dungeonsync/state` e `/dungeonsync/ready/andar-1` quando as três classes estão reservadas. Os demais caminhos estão previstos para o combate.
+O MVP tem uma única sala. O lobby usa `/dungeonsync/players` para a presença e a eleição, `/dungeonsync/classes` para as reservas e `/dungeonsync/locks/classes` para a disputa pelas classes. O líder cria `/dungeonsync/state` e `/dungeonsync/ready/andar-1` quando as três classes estão reservadas. A cada avanço, cria `/dungeonsync/ready/andar-N` para o novo andar.
 
 ```text
 /dungeonsync
@@ -367,6 +367,8 @@ O teste funcional automatizado (`teste-ao-vivo/`, descrito no README) repete ess
 
 Os cenários a seguir cobrem a validação do MVP completo.
 
+Após implementar a progressão, o roteiro `./teste-ao-vivo/rodar.sh --sem-navegador` passou nas 52 verificações em 2 min 17 s. A execução usou uma cópia temporária, ZooKeeper 3.9.7 em porta separada e os JARs locais. O Orc surgiu com 150 HP e 17 de dano, os personagens mantiveram HP e bônus, e o novo líder liberou a barreira do segundo andar depois que a sessão do líder anterior expirou.
+
 | Teste | Procedimento | Resultado esperado |
 |---|---|---|
 | Eleição inicial | Iniciar três instâncias | Apenas uma coordena a partida |
@@ -375,6 +377,7 @@ Os cenários a seguir cobrem a validação do MVP completo.
 | Queue | Dois jogadores enviam comandos concorrentemente | Comandos processados sequencialmente, em ordem FIFO |
 | Controle de rodada | Um jogador tenta agir duas vezes | Segunda ação não altera o estado |
 | Lock do baú | Dois jogadores tentam abrir o mesmo baú | Uma única recompensa atribuída |
+| Próximo desafio | Coletar o prêmio e confirmar prontidão no andar seguinte | Inimigo mais forte, atributos preservados e nova barreira |
 | Falha do líder | Encerrar o coordenador durante a partida | Novo líder assume após detecção da falha e retoma o estado |
 | Falha durante consumo | Interromper o líder próximo à atualização de uma ação | Ação não é perdida nem aplicada duas vezes |
 | Falha na barreira | Encerrar um participante ainda não pronto | Após expiração da sessão, a barreira é reavaliada |

@@ -242,7 +242,10 @@ final class SalaZooKeeper implements AutoCloseable {
      * e grava prêmio e efeito numa transação que confere o pedido, a presença e a versão lida.
      */
     Coleta abrirBau() throws IOException, KeeperException, InterruptedException {
-        verificarConexao(sessao);
+        Estado aoPedir = lerEstado();
+        if (aoPedir == null || aoPedir.fase() != Estado.Fase.BAU || aoPedir.bau() == null) {
+            return new Coleta(Resultado.SEM_BAU, null, null);
+        }
         String pedido = zk.create(LOCK_BAU + "/pedido-", new byte[0],
                 Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
         try {
@@ -255,7 +258,7 @@ final class SalaZooKeeper implements AutoCloseable {
                 } catch (KeeperException.NoNodeException semPartida) {
                     return new Coleta(Resultado.SEM_BAU, null, null);
                 }
-                if (e.fase() != Estado.Fase.BAU || e.bau() == null) {
+                if (e.andar() != aoPedir.andar() || e.fase() != Estado.Fase.BAU || e.bau() == null) {
                     return new Coleta(Resultado.SEM_BAU, null, null);
                 }
                 if (e.bau().dono() != null) {

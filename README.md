@@ -10,9 +10,27 @@ RPG cooperativo por turnos no terminal para a disciplina de Sistemas Distribuíd
 
 **No Windows**, se estiver usando o instalador `.msi` do Temurin, mantenha a opção de adicionar o Java ao `PATH` e marque também a opção de definir `JAVA_HOME`. A primeira permite digitar `java` no terminal. A segunda informa ao ZooKeeper em que pasta o Java foi instalado. Se já instalou o Temurin, você pode reabrir o instalador e adicionar essas opções. [Guia do instalador para Windows](https://adoptium.net/installation/windows)
 
+### Ambiente local deste repositório (Linux)
+
+As ferramentas locais ficam em `.tools/`, ignorado pelo Git. Neste clone, carregue a configuração antes de compilar ou iniciar o jogo:
+
+```bash
+source scripts/ambiente-local.sh
+```
+
+O script seleciona o JDK 25 e o Maven locais quando estão disponíveis e guarda as dependências em `.tools/maven-repository`.
+
+Com o ambiente carregado, compile com `mvn compile` e inicie o ZooKeeper local em um terminal:
+
+```bash
+"$DUNGEONSYNC_ROOT/.tools/apache-zookeeper-3.9.7-bin/bin/zkServer.sh" start-foreground "$DUNGEONSYNC_ROOT/.tools/zk-local/zoo.cfg"
+```
+
+Deixe esse terminal aberto. Inicie cada jogador em três outros terminais com `./scripts/jogador-local.sh`; digite um nome diferente em cada terminal. Para parar o servidor, pressione `Ctrl+C` no terminal do ZooKeeper.
+
 ## 2. Ligar o ZooKeeper
 
-Na pasta em que você extraiu o ZooKeeper, copie `conf/zoo_sample.cfg` para `conf/zoo.cfg`. No arquivo novo, ajuste as linhas abaixo. Para `dataDir`, use um caminho absoluto em que você possa gravar. No Windows, pode usar barras normais, como em `C:/Users/SeuNome/zookeeper-data`.
+Na pasta em que você extraiu o ZooKeeper, copie `conf/zoo_sample.cfg` para `conf/zoo.cfg`. No arquivo novo, ajuste as linhas abaixo. Para `dataDir`, use um caminho absoluto em que você possa gravar. No Windows, pode usar barras normais, como em `C:/Users/SeuNome/zookeeper-data`. Neste clone Linux, `.tools/zk-local/zoo.cfg` já aponta para um diretório de dados local.
 
 ```properties
 tickTime=2000
@@ -88,11 +106,11 @@ Depois da barreira, cada jogador vivo envia uma ação por rodada: `atacar`, `de
 
 Quando o inimigo é derrotado, aparece um baú com uma única recompensa. Os jogadores vivos o disputam diretamente com `abrir`, sem passar pela fila.
 
-1. Digite `abrir` quase ao mesmo tempo nos terminais de Ana e Bruno. Só um deles vê `[LOCK] Você abriu o baú: …`. O outro vê `[LOCK] O baú já foi aberto por …`.
-2. Os três terminais mostram uma única vez quem recebeu o prêmio e o efeito dele. Confira em `estado` o ataque ou o HP do vencedor e a linha do baú.
-3. Um terceiro `abrir` encontra o baú vazio. `abrir` fora dessa fase responde que não há baú.
+1. Digite `abrir` quase ao mesmo tempo nos terminais de Ana e Bruno. Só um recebe a recompensa. O outro encontra o baú já aberto ou recebe o aviso de que não há baú se o grupo já avançou.
+2. Os três terminais mostram uma única vez quem recebeu o prêmio e seu efeito. Confira em `estado` os atributos do vencedor.
+3. Após a coleta, o grupo avança automaticamente. O segundo andar começa com um Orc de 150 HP e 17 de dano. Cada jogador vivo e conectado precisa digitar `pronto` novamente.
 
-O próximo andar ainda não foi implementado: a partida fica parada depois da coleta.
+O grupo preserva seus bônus e o HP restante entre os andares. A partida acaba quando não há personagem vivo com sessão ativa, e o placar mostra quantos inimigos o grupo derrotou.
 
 ## 10. Teste funcional ao vivo
 
@@ -104,6 +122,6 @@ O próximo andar ainda não foi implementado: a partida fica parada depois da co
 ```
 
 - O teste precisa do ZooKeeper em `127.0.0.1:2181`, de `jq` e de `curl`. A página fica em <http://127.0.0.1:8765/>. Para usar outra porta, defina `PORTA`.
-- O roteiro percorre os dez cenários do [plano de validação](DungeonSync.md#10-plano-de-validação-e-demonstração) em quatro partidas: ponta a ponta, falha durante o consumo, falha na barreira e fim de jogo. Leva cerca de dois minutos e meio.
+- O roteiro percorre o [plano de validação](DungeonSync.md#10-plano-de-validação-e-demonstração) em quatro partidas. A primeira inclui a progressão após o baú e a troca de líder durante a barreira do segundo andar.
 - Cada partida começa com `/dungeonsync` apagado. Não rode o teste durante uma partida de verdade.
 - Os logs e o roteiro da última execução ficam em `.local/ao-vivo/`. Na página, o botão "Rodar de novo" repete o teste.

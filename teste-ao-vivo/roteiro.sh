@@ -82,30 +82,46 @@ fila_fifo() {
 
 lock_do_bau() {
   cena "Lock do baú"
-  local antes
+  local antes hp_a hp_b hp_c sem_bau_a sem_bau_b
+  hp_a=$(pj Ana hp); hp_b=$(pj Bruno hp); hp_c=$(pj Carla hp)
+  sem_bau_a=$(conta A "Não há baú para abrir agora")
+  sem_bau_b=$(conta B "Não há baú para abrir agora")
   juntos A abrir B abrir
   ate 6 "Só um jogador abre o baú" \
     eval '[ $(( $(conta A "Você abriu o baú") + $(conta B "Você abriu o baú") )) = 1 ]'
-  ate 3 "O outro vê que o baú já foi aberto" eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por"'
+  ate 3 "O outro encontra o baú aberto ou o próximo andar" \
+    eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por" ||
+          [ "$(conta A "Não há baú para abrir agora")" -gt "$sem_bau_a" ] ||
+          [ "$(conta B "Não há baú para abrir agora")" -gt "$sem_bau_b" ]'
   if tem A "Você abriu o baú"; then DONO=Ana; antes=$ATK_A; else DONO=Bruno; antes=$ATK_B; fi
-  ate 3 "/state registra um único dono e a Espada: +10 de ataque" \
-    eval '[ -n "$(campo bau.dono)" ] && [ "$(pj $DONO ataque)" = $((antes + 10)) ]'
+  ate 3 "O vencedor fica com +10 de ataque" eval '[ "$(pj "$DONO" ataque)" = $((antes + 10)) ]'
   ate 3 "O prêmio é anunciado uma vez em cada terminal" \
     eval '[ "$(conta A "abriu o baú e recebeu")" = 1 ] && [ "$(conta B "abriu o baú e recebeu")" = 1 ] && [ "$(conta C "abriu o baú e recebeu")" = 1 ]'
   manda C abrir
-  ate 4 "O terceiro abrir encontra o baú já aberto" tem C "O baú já foi aberto por $DONO"
+  ate 4 "O terceiro abrir não repete a coleta" \
+    eval 'tem C "O baú já foi aberto por" || tem C "Não há baú para abrir agora"'
   ate 3 "Andar 1 concluído nos três terminais" nos3 "Andar 1 concluído"
+
+  cena "Próximo desafio"
+  ate 5 "Andar 2 em preparação com Orc de 150 HP, dano 17 e placar 1" \
+    eval 'fase PREPARACAO && [ "$(campo andar)" = 2 ] && [ "$(campo rodada)" = 0 ] && [ "$(campo derrotados)" = 1 ] &&
+          [ "$(campo inimigo.nome)" = Orc ] && [ "$(campo inimigo.hp)" = 150 ] && [ "$(campo inimigo.dano)" = 17 ]'
+  ate 3 "Vida restante e bônus são preservados" \
+    eval '[ "$(pj Ana hp)" = "$hp_a" ] && [ "$(pj Bruno hp)" = "$hp_b" ] && [ "$(pj Carla hp)" = "$hp_c" ] &&
+          [ "$(pj "$DONO" ataque)" = $((antes + 10)) ]'
+  ate 3 "A barreira do andar 2 começa vazia" eval '[ "$(q ".prontos[\"andar-2\"]")" = "[]" ]'
+  manda B pronto; manda C pronto
+  nunca 3 "O andar 2 espera a prontidão de Ana" eval 'fase TURNO_JOGADORES'
 }
 
 falha_do_lider() {
   cena "Falha do líder"
-  local dono_id
-  dono_id=$(campo bau.dono)
   derruba A
   registra nota "" "Esperando a sessão de Ana expirar no ZooKeeper"
   ate 30 "Bruno assume a liderança em B e C" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
-  ate 3 "O estado sobrevive à troca: BAU, derrotados=1 e o mesmo dono do baú" \
-    eval 'fase BAU && [ "$(campo derrotados)" = 1 ] && [ "$(campo bau.dono)" = "$dono_id" ]'
+  ate 3 "O sucessor libera a barreira do andar 2 após a saída de Ana" \
+    eval 'fase TURNO_JOGADORES && [ "$(campo andar)" = 2 ] && [ "$(campo rodada)" = 1 ] &&
+          [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 150 ]'
 }
 
 nova_partida() {
