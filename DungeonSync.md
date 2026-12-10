@@ -320,7 +320,7 @@ O jogo será implementado em Java. O ambiente de desenvolvimento usa JDK 25, Mav
 
 O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e demonstrar o lobby em três terminais.
 
-### 9.1. Funcionalidades previstas
+### 9.1. Situações previstas
 
 - [x] Entrada de três jogadores em uma sala.
 - [x] Registro de presença e eleição automática de líder, incluindo a substituição do líder no lobby.
@@ -330,8 +330,8 @@ O [README](README.md) reúne os comandos para iniciar o ZooKeeper, compilar e de
 - [x] Fila distribuída de ações com uma ação por jogador a cada rodada.
 - [x] Turno dos jogadores e turno coletivo do inimigo.
 - [x] Disputa de baú protegido por lock.
-- [ ] Progressão de dificuldade e pontuação final.
-- [ ] Substituição do líder e recuperação de estado após falha de processo.
+- [x] Progressão de dificuldade e pontuação final.
+- [x] Substituição do líder e recuperação de estado após falha de processo.
 
 ### 9.2. Fora do escopo inicial
 

@@ -80,6 +80,26 @@ fila_fifo() {
   ate 4 "Ação depois da morte do inimigo é descartada" tem B "descartada: fora do turno dos jogadores"
 }
 
+#versao antes de eu mexer...
+#lock_do_bau() {
+#  cena "Lock do baú"
+#  local antes
+#  juntos A abrir B abrir
+#  ate 6 "Só um jogador abre o baú" \
+#    eval '[ $(( $(conta A "Você abriu o baú") + $(conta B "Você abriu o baú") )) = 1 ]'
+#  ate 3 "O outro vê que o baú já foi aberto" eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por"'
+#  if tem A "Você abriu o baú"; then DONO=Ana; antes=$ATK_A; else DONO=Bruno; antes=$ATK_B; fi
+#  ate 3 "/state registra um único dono e a Espada: +10 de ataque" \
+#    eval '[ -n "$(campo bau.dono)" ] && [ "$(pj $DONO ataque)" = $((antes + 10)) ]'
+#  ate 3 "O prêmio é anunciado uma vez em cada terminal" \
+#    eval '[ "$(conta A "abriu o baú e recebeu")" = 1 ] && [ "$(conta B "abriu o baú e recebeu")" = 1 ] && [ "$(conta C "abriu o baú e recebeu")" = 1 ]'
+#  manda C abrir
+#  ate 4 "O terceiro abrir encontra o baú já aberto" tem C "O baú já foi aberto por $DONO"
+#  ate 3 "Andar 1 concluído nos três terminais" nos3 "Andar 1 concluído"
+#}
+
+
+
 lock_do_bau() {
   cena "Lock do baú"
   local antes
@@ -88,25 +108,44 @@ lock_do_bau() {
     eval '[ $(( $(conta A "Você abriu o baú") + $(conta B "Você abriu o baú") )) = 1 ]'
   ate 3 "O outro vê que o baú já foi aberto" eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por"'
   if tem A "Você abriu o baú"; then DONO=Ana; antes=$ATK_A; else DONO=Bruno; antes=$ATK_B; fi
-  ate 3 "/state registra um único dono e a Espada: +10 de ataque" \
-    eval '[ -n "$(campo bau.dono)" ] && [ "$(pj $DONO ataque)" = $((antes + 10)) ]'
   ate 3 "O prêmio é anunciado uma vez em cada terminal" \
     eval '[ "$(conta A "abriu o baú e recebeu")" = 1 ] && [ "$(conta B "abriu o baú e recebeu")" = 1 ] && [ "$(conta C "abriu o baú e recebeu")" = 1 ]'
+  ate 3 "O vencedor recebe o bônus da Espada (+10 ATK)" \
+    eval '[ "$(pj $DONO ataque)" = $((antes + 10)) ]'
   manda C abrir
-  ate 4 "O terceiro abrir encontra o baú já aberto" tem C "O baú já foi aberto por $DONO"
-  ate 3 "Andar 1 concluído nos três terminais" nos3 "Andar 1 concluído"
+  ate 4 "O terceiro abrir encontra o baú fora de hora" tem C "Não há baú para abrir agora"
+}
+
+#adicao minha
+progressao_de_andar() {
+  cena "Progressão de andar"
+  ate 6 "O líder avança para o Andar 2 (Orc, HP 150) em PREPARACAO" \
+    eval 'fase PREPARACAO && [ "$(campo andar)" = 2 ] && [ "$(campo inimigo.nome)" = Orc ] && [ "$(campo inimigo.hp)" = 150 ]'
+  ate 3 "Barreira /ready/andar-2 criada e bônus preservados" \
+    eval '[ "$(q ".prontos | has(\"andar-2\")")" = true ] && [ "$(campo derrotados)" = 1 ]'
+  ate 3 "Os três terminais anunciam o Andar 2" nos3 "Andar 2: Orc (HP 150)"
 }
 
 falha_do_lider() {
   cena "Falha do líder"
-  local dono_id
-  dono_id=$(campo bau.dono)
   derruba A
   registra nota "" "Esperando a sessão de Ana expirar no ZooKeeper"
   ate 30 "Bruno assume a liderança em B e C" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
-  ate 3 "O estado sobrevive à troca: BAU, derrotados=1 e o mesmo dono do baú" \
-    eval 'fase BAU && [ "$(campo derrotados)" = 1 ] && [ "$(campo bau.dono)" = "$dono_id" ]'
+  ate 3 "O estado sobrevive à troca no Andar 2: PREPARACAO e derrotados=1" \
+    eval 'fase PREPARACAO && [ "$(campo andar)" = 2 ] && [ "$(campo derrotados)" = 1 ]'
 }
+
+#versão antes de mexer
+#falha_do_lider() {
+#  cena "Falha do líder"
+#  local dono_id
+#  dono_id=$(campo bau.dono)
+#  derruba A
+#  registra nota "" "Esperando a sessão de Ana expirar no ZooKeeper"
+#  ate 30 "Bruno assume a liderança em B e C" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
+#  ate 3 "O estado sobrevive à troca: BAU, derrotados=1 e o mesmo dono do baú" \
+#    eval 'fase BAU && [ "$(campo derrotados)" = 1 ] && [ "$(campo bau.dono)" = "$dono_id" ]'
+#}
 
 nova_partida() {
   cena "Nova partida"
@@ -183,6 +222,10 @@ barreira
 controle_de_rodada
 fila_fifo
 lock_do_bau
+#####################
+#minha adicao
+progressao_de_andar
+######################
 falha_do_lider
 nova_partida
 novo_jogo "Jogo 2 · Falha durante o consumo"

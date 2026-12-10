@@ -37,6 +37,12 @@ final class Coordenador {
         this.avisar = avisar;
     }
 
+    private void avancarAndar(Lido lido) throws KeeperException, InterruptedException {
+        Estado proximo = lido.estado().proximoAndar();
+        gravar(proximo, lido.versao(),
+                Op.create(barreira(proximo.andar()), new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT));
+    }
+
     void passo(Lido lido, Set<String> presentes) throws KeeperException, InterruptedException {
         if (lido == null) {
             tentarIniciar();
@@ -53,6 +59,8 @@ final class Coordenador {
             liberarBarreira(atual, presentes);
         } else if (e.fase() == Fase.TURNO_JOGADORES && Regras.todosAgiram(e, presentes)) {
             gravar(Regras.ataqueInimigo(e, presentes), atual.versao());
+        } else if (e.fase() == Fase.BAU && e.bau() != null && e.bau().dono() != null) {
+            avancarAndar(atual);
         }
     }
 

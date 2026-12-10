@@ -91,8 +91,7 @@ Quando o inimigo é derrotado, aparece um baú com uma única recompensa. Os jog
 1. Digite `abrir` quase ao mesmo tempo nos terminais de Ana e Bruno. Só um deles vê `[LOCK] Você abriu o baú: …`. O outro vê `[LOCK] O baú já foi aberto por …`.
 2. Os três terminais mostram uma única vez quem recebeu o prêmio e o efeito dele. Confira em `estado` o ataque ou o HP do vencedor e a linha do baú.
 3. Um terceiro `abrir` encontra o baú vazio. `abrir` fora dessa fase responde que não há baú.
-
-O próximo andar ainda não foi implementado: a partida fica parada depois da coleta.
+4. Após a coleta, o líder avança automaticamente para o próximo andar com um inimigo mais forte e reinicia a barreira de prontidão.
 
 ## 10. Teste funcional ao vivo
 

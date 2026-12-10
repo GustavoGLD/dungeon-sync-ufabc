@@ -103,6 +103,15 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
                 seqEventos, eventos);
     }
 
+    Estado proximoAndar() {
+        int novoAndar = andar + 1;
+        Inimigo proximo = Inimigo.doAndar(novoAndar);
+        return new Estado(Fase.PREPARACAO, novoAndar, 0, derrotados, personagens, proximo, Set.of(), null,
+                seqEventos, eventos)
+                .comEvento("[GAME] Andar %d: %s (HP %d). Digite pronto."
+                        .formatted(novoAndar, proximo.nome(), proximo.hp()));
+    }
+
     Estado encerrada() {
         return new Estado(Fase.FIM, andar, rodada, derrotados, personagens, inimigo, agiram, bau, seqEventos, eventos)
                 .comEvento("[GAME] Fim de jogo. Inimigos derrotados: " + derrotados);
