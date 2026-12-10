@@ -55,6 +55,10 @@ final class Coordenador {
         Estado e = atual.estado();
         if (e.fase() != Fase.FIM && e.esperados(presentes).isEmpty()) {
             gravar(e.encerrada(), atual.versao());
+        } else if (e.fase() == Fase.BAU && e.bau() != null && e.bau().dono() != null) {
+            Estado proximo = e.proximoAndar();
+            gravar(proximo, atual.versao(),
+                    Op.create(barreira(proximo.andar()), new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT));
         } else if (e.fase() == Fase.PREPARACAO) {
             liberarBarreira(atual, presentes);
         } else if (e.fase() == Fase.TURNO_JOGADORES && Regras.todosAgiram(e, presentes)) {

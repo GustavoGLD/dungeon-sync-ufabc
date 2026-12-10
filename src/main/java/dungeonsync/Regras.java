@@ -104,7 +104,11 @@ final class Regras {
                 new Bau(premio, jogador), e.seqEventos(), e.eventos())
                 .comPersonagem(premiado)
                 .comEvento("[LOCK] %s abriu o baú e recebeu %s (%s).".formatted(p.nome(), premio.nome(), efeito))
+<<<<<<< HEAD
                 .comEvento("[GAME] Andar " + e.andar() + " concluído. Aguardando o próximo desafio."); //Aguardando o próximo desafio.
+=======
+                .comEvento("[GAME] Andar " + e.andar() + " concluído.");
+>>>>>>> ee207a24c1389f4e7ae4c2d74e645d8be27c6ebe
     }
 
     private static Optional<String> motivoDeDescarte(Estado e, Acao a, Set<String> presentes) {

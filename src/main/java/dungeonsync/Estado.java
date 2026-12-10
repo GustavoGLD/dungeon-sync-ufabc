@@ -62,7 +62,7 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
         private static final List<String> NOMES = List.of("Goblin", "Orc", "Esqueleto", "Troll", "Dragão");
 
         static Inimigo doAndar(int andar) {
-            int hp = 100 + 50 * (andar - 1);
+            int hp = andar == 1 ? 80 : 150 + 50 * (andar - 2);
             return new Inimigo(NOMES.get(Math.min(andar, NOMES.size()) - 1), hp, hp, 12 + 5 * (andar - 1));
         }
     }
@@ -104,12 +104,21 @@ record Estado(Fase fase, int andar, int rodada, int derrotados, List<Personagem>
     }
 
     Estado proximoAndar() {
+<<<<<<< HEAD
         int novoAndar = andar + 1;
         Inimigo proximo = Inimigo.doAndar(novoAndar);
         return new Estado(Fase.PREPARACAO, novoAndar, 0, derrotados, personagens, proximo, Set.of(), null,
                 seqEventos, eventos)
                 .comEvento("[GAME] Andar %d: %s (HP %d). Digite pronto."
                         .formatted(novoAndar, proximo.nome(), proximo.hp()));
+=======
+        int proximo = andar + 1;
+        Inimigo novo = Inimigo.doAndar(proximo);
+        return new Estado(Fase.PREPARACAO, proximo, 0, derrotados, personagens, novo, Set.of(), null,
+                seqEventos, eventos)
+                .comEvento("[GAME] Andar %d: %s (HP %d, dano %d). Digite pronto."
+                        .formatted(proximo, novo.nome(), novo.hp(), novo.dano()));
+>>>>>>> ee207a24c1389f4e7ae4c2d74e645d8be27c6ebe
     }
 
     Estado encerrada() {

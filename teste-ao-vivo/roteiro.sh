@@ -54,7 +54,8 @@ controle_de_rodada() {
   manda A atacar
   manda A atacar
   ate 4 "A segunda ação de Ana é descartada" tem A "Ação de Ana descartada: já agiu nesta rodada"
-  ate 3 "O Goblin perde HP uma única vez" eval '[ "$(campo inimigo.hp)" = $((100 - ATK_A)) ]'
+  ate 3 "O Goblin tem 80 HP iniciais e perde HP uma única vez" \
+    eval '[ "$(campo inimigo.hpMax)" = 80 ] && [ "$(campo inimigo.hp)" = $((80 - ATK_A)) ]'
   manda B defender
   manda C "curar $(pj Bruno classe | tr '[:upper:]' '[:lower:]')"
   ate 6 "O inimigo ataca e abre a rodada 2" eval '[ "$(campo rodada)" = 2 ]'
@@ -73,8 +74,8 @@ fila_fifo() {
   ordem=$(grep -o 'Processada acao-[0-9]* ([^)]*)' "$S/outA.log" | tail -2 | sed 's/Processada //' | paste -sd ' ' -)
   registra nota "" "Ordem no líder: ${ordem/ acao/, depois acao}"
   manda A atacar
-  ate 5 "O Goblin cai: /state em BAU com derrotados=1" \
-    eval 'fase BAU && [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 0 ]'
+  ate 5 "O Goblin cai na rodada 2 e o grupo chega ao baú" \
+    eval 'fase BAU && [ "$(campo rodada)" = 2 ] && [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 0 ]'
   ate 3 "Os três terminais anunciam o baú" nos3 "Um baú apareceu"
   manda B defender
   ate 4 "Ação depois da morte do inimigo é descartada" tem B "descartada: fora do turno dos jogadores"
@@ -102,17 +103,28 @@ fila_fifo() {
 
 lock_do_bau() {
   cena "Lock do baú"
-  local antes
+  local antes hp_a hp_b hp_c sem_bau_a sem_bau_b
+  hp_a=$(pj Ana hp); hp_b=$(pj Bruno hp); hp_c=$(pj Carla hp)
+  sem_bau_a=$(conta A "Não há baú para abrir agora")
+  sem_bau_b=$(conta B "Não há baú para abrir agora")
   juntos A abrir B abrir
   ate 6 "Só um jogador abre o baú" \
     eval '[ $(( $(conta A "Você abriu o baú") + $(conta B "Você abriu o baú") )) = 1 ]'
-  ate 3 "O outro vê que o baú já foi aberto" eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por"'
+  ate 3 "O outro encontra o baú aberto ou o próximo andar" \
+    eval 'tem A "O baú já foi aberto por" || tem B "O baú já foi aberto por" ||
+          [ "$(conta A "Não há baú para abrir agora")" -gt "$sem_bau_a" ] ||
+          [ "$(conta B "Não há baú para abrir agora")" -gt "$sem_bau_b" ]'
   if tem A "Você abriu o baú"; then DONO=Ana; antes=$ATK_A; else DONO=Bruno; antes=$ATK_B; fi
+<<<<<<< HEAD
+=======
+  ate 3 "O vencedor fica com +10 de ataque" eval '[ "$(pj "$DONO" ataque)" = $((antes + 10)) ]'
+>>>>>>> ee207a24c1389f4e7ae4c2d74e645d8be27c6ebe
   ate 3 "O prêmio é anunciado uma vez em cada terminal" \
     eval '[ "$(conta A "abriu o baú e recebeu")" = 1 ] && [ "$(conta B "abriu o baú e recebeu")" = 1 ] && [ "$(conta C "abriu o baú e recebeu")" = 1 ]'
   ate 3 "O vencedor recebe o bônus da Espada (+10 ATK)" \
     eval '[ "$(pj $DONO ataque)" = $((antes + 10)) ]'
   manda C abrir
+<<<<<<< HEAD
   ate 4 "O terceiro abrir encontra o baú fora de hora" tem C "Não há baú para abrir agora"
 }
 
@@ -124,6 +136,22 @@ progressao_de_andar() {
   ate 3 "Barreira /ready/andar-2 criada e bônus preservados" \
     eval '[ "$(q ".prontos | has(\"andar-2\")")" = true ] && [ "$(campo derrotados)" = 1 ]'
   ate 3 "Os três terminais anunciam o Andar 2" nos3 "Andar 2: Orc (HP 150)"
+=======
+  ate 4 "O terceiro abrir não repete a coleta" \
+    eval 'tem C "O baú já foi aberto por" || tem C "Não há baú para abrir agora"'
+  ate 3 "Andar 1 concluído nos três terminais" nos3 "Andar 1 concluído"
+
+  cena "Próximo desafio"
+  ate 5 "Andar 2 em preparação com Orc de 150 HP, dano 17 e placar 1" \
+    eval 'fase PREPARACAO && [ "$(campo andar)" = 2 ] && [ "$(campo rodada)" = 0 ] && [ "$(campo derrotados)" = 1 ] &&
+          [ "$(campo inimigo.nome)" = Orc ] && [ "$(campo inimigo.hp)" = 150 ] && [ "$(campo inimigo.dano)" = 17 ]'
+  ate 3 "Vida restante e bônus são preservados" \
+    eval '[ "$(pj Ana hp)" = "$hp_a" ] && [ "$(pj Bruno hp)" = "$hp_b" ] && [ "$(pj Carla hp)" = "$hp_c" ] &&
+          [ "$(pj "$DONO" ataque)" = $((antes + 10)) ]'
+  ate 3 "A barreira do andar 2 começa vazia" eval '[ "$(q ".prontos[\"andar-2\"]")" = "[]" ]'
+  manda B pronto; manda C pronto
+  nunca 3 "O andar 2 espera a prontidão de Ana" eval 'fase TURNO_JOGADORES'
+>>>>>>> ee207a24c1389f4e7ae4c2d74e645d8be27c6ebe
 }
 
 falha_do_lider() {
@@ -131,8 +159,14 @@ falha_do_lider() {
   derruba A
   registra nota "" "Esperando a sessão de Ana expirar no ZooKeeper"
   ate 30 "Bruno assume a liderança em B e C" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
+<<<<<<< HEAD
   ate 3 "O estado sobrevive à troca no Andar 2: PREPARACAO e derrotados=1" \
     eval 'fase PREPARACAO && [ "$(campo andar)" = 2 ] && [ "$(campo derrotados)" = 1 ]'
+=======
+  ate 3 "O sucessor libera a barreira do andar 2 após a saída de Ana" \
+    eval 'fase TURNO_JOGADORES && [ "$(campo andar)" = 2 ] && [ "$(campo rodada)" = 1 ] &&
+          [ "$(campo derrotados)" = 1 ] && [ "$(campo inimigo.hp)" = 150 ]'
+>>>>>>> ee207a24c1389f4e7ae4c2d74e645d8be27c6ebe
 }
 
 #versão antes de mexer
@@ -169,7 +203,7 @@ falha_no_consumo() {
   registra nota "" "A líder caiu logo depois do envio. Esperando a sessão expirar"
   ate 30 "Bruno assume a liderança" eval 'tem B "[ELECTION] Líder: Bruno" && tem C "[ELECTION] Líder: Bruno"'
   ate 5 "A ação de Bruno é aplicada uma única vez" \
-    eval '[ "$(campo inimigo.hp)" = 65 ] && [ "$(conta C "Bruno causou")" = 1 ] && [ "$(q ".fila | length")" = 0 ]'
+    eval '[ "$(campo inimigo.hp)" = 45 ] && [ "$(conta C "Bruno causou")" = 1 ] && [ "$(q ".fila | length")" = 0 ]'
   manda C defender
   ate 6 "A rodada fecha sem esperar Ana" eval '[ "$(campo rodada)" = 2 ]'
   ate 3 "Ana, desconectada, não sofre dano" eval '[ "$(pj Ana hp)" = 120 ]'

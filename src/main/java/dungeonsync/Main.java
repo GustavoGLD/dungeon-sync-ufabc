@@ -11,6 +11,8 @@ import org.apache.zookeeper.KeeperException;
 
 public final class Main {
     private static final String COMANDOS = "estado, escolher <classe>, pronto, atacar, defender, curar <classe>, abrir, sair";
+    private static final String AJUDA_CLASSE =
+            "[INFO] Para escolher sua classe, digite um destes comandos: escolher guerreiro, escolher mago ou escolher clérigo.";
     private static final Set<String> COM_ARGUMENTO = Set.of("escolher", "curar");
 
     private Main() {}
@@ -46,6 +48,7 @@ public final class Main {
         try (var sala = new SalaZooKeeper(System.out::println)) {
             sala.entrar(nome);
             System.out.printf("[SALA] %s entrou no lobby. Comandos: %s.%n", nome, COMANDOS);
+            System.out.println(AJUDA_CLASSE);
 
             String linha;
             while ((linha = terminal.readLine()) != null) {
@@ -72,7 +75,7 @@ public final class Main {
             throws IOException, KeeperException, InterruptedException {
         Classe classe = Classe.ler(nome);
         if (classe == null) {
-            System.out.println("Use: escolher guerreiro, escolher mago ou escolher clérigo.");
+            System.out.println(AJUDA_CLASSE);
             return;
         }
         switch (sala.escolherClasse(classe)) {
